@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Import both Kanit and Montserrat */
+@import url('https://fonts.googleapis.com/css2?family=Kanit:wght@400;700;900&family=Montserrat:wght@400;700;900&display=swap');
+
+:root {
+    /* Set Kanit as the primary font with Montserrat as fallback */
+    --main-font: 'Kanit', 'Montserrat', sans-serif;
+}
+
+body {
+    font-family: var(--main-font);
+}
