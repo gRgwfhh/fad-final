@@ -1,7 +1,45 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, Head } from '@inertiajs/react';
 
 export default function Login() {
+    const [form, setForm] = useState({ email: '', password: '' });
+    const [error, setError] = useState('');
+
+    const submitLogin = async (e) => {
+        e.preventDefault();
+        setError('');
+
+        const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        try {
+            const res = await fetch('/custom-login', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': token,
+                },
+                body: JSON.stringify(form),
+            });
+
+            const data = await res.json().catch(() => ({}));
+
+            if (res.ok && data.redirect) {
+                window.location.href = data.redirect;
+                return;
+            }
+
+            if (data.errors?.email?.[0]) {
+                setError(data.errors.email[0]);
+                return;
+            }
+
+            setError('Login failed. Please try again.');
+        } catch (err) {
+            setError('Login failed. Please try again.');
+        }
+    };
+
     return (
         <div className="bg-[#091538] h-screen w-screen flex items-center justify-center overflow-hidden relative" 
              style={{ fontFamily: "'Kanit', 'Montserrat', sans-serif" }}>
@@ -55,30 +93,40 @@ export default function Login() {
                     </div>
 
                     <div className="w-full max-w-md border-t border-gray-600 pt-10">
-                        <form className="space-y-6">
+                        <form className="space-y-6" onSubmit={submitLogin}>
                             {/* Inputs: shadow-inner and text-18px from your PHP style */}
                             <input 
                                 type="email" 
                                 placeholder="Enter Email" 
+                                value={form.email}
+                                onChange={(e) => setForm({ ...form, email: e.target.value })}
                                 className="w-full p-4 rounded-md text-gray-900 bg-white outline-none placeholder-gray-400 shadow-inner text-[18px] focus:ring-2 focus:ring-blue-500 transition-all" 
                             />
 
                             <input 
                                 type="password" 
                                 placeholder="Enter Password" 
+                                value={form.password}
+                                onChange={(e) => setForm({ ...form, password: e.target.value })}
                                 className="w-full p-4 rounded-md text-gray-900 bg-white outline-none placeholder-gray-400 shadow-inner text-[18px] focus:ring-2 focus:ring-blue-500 transition-all" 
                             />
 
+                            {error && (
+                                <div className="text-red-400 text-sm font-bold text-center">
+                                    {error}
+                                </div>
+                            )}
+
                             <div className="text-right">
-                                <a href="#" className="text-gray-400 text-sm hover:text-white transition-colors underline">
+                                <Link href="/forgot-password-custom" className="text-gray-400 text-sm hover:text-white transition-colors underline">
                                     Forgot Password?
-                                </a>
+                                </Link>
                             </div>
 
                             {/* Login Button: bg-white and text-2xl from your PHP style */}
                             <div className="flex justify-center pt-4">
                                 <button 
-                                    type="button" 
+                                    type="submit" 
                                     className="bg-white text-[#091538] font-black px-20 py-4 rounded-md text-2xl hover:bg-gray-100 transform hover:scale-105 transition-all shadow-xl uppercase"
                                 >
                                     Login

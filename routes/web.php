@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CustomAuthController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -15,6 +16,32 @@ Route::get('/', function () {
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
 Route::post('/register', [AuthController::class, 'register']);
+
+// Head registration (administrative accounts)
+Route::get('/register-head', [App\Http\Controllers\HeadController::class, 'create'])->name('register.head');
+Route::post('/register-head', [App\Http\Controllers\HeadController::class, 'store']);
+
+// Custom login route that mirrors your plain PHP logic
+Route::post('/custom-login', [CustomAuthController::class, 'login'])->name('custom.login');
+
+// Head & Employee dashboards (simple session-role protection)
+Route::get('/head_dashboard', [CustomAuthController::class, 'headDashboard'])->name('head.dashboard');
+
+Route::post('/head/profile/update', [CustomAuthController::class, 'updateHeadProfile'])->name('head.profile.update');
+
+Route::get('/employee_dashboard', [CustomAuthController::class, 'employeeDashboard'])->name('employee.dashboard');
+
+Route::post('/employee/profile/update', [CustomAuthController::class, 'updateEmployeeProfile'])->name('employee.profile.update');
+
+// Simple logout endpoint for the custom auth flow
+Route::post('/logout', [CustomAuthController::class, 'logout'])->name('custom.logout');
+
+// Custom forgot password (heads -> employees)
+Route::get('/forgot-password-custom', function () {
+    return Inertia::render('ForgotPassword');
+})->name('forgot.custom');
+
+Route::post('/forgot-password-custom', [CustomAuthController::class, 'resetPassword'])->name('forgot.custom.post');
 
 // Dashboard - Protected by 'auth' middleware
 Route::get('/dashboard', function () {
