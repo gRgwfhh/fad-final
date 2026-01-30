@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+
+class HeadController extends Controller
+{
+    // Show the head registration form
+    public function create()
+    {
+        return Inertia::render('RegisterHead');
+    }
+
+    // Store a new head into the heads table
+    public function store(Request $request)
+    {
+        $request->validate([
+            'first_name' => 'required|string|max:50',
+            'last_name' => 'required|string|max:50',
+            'department' => 'required|string|max:100',
+            'email' => ['required', 'email', Rule::unique('heads', 'email')],
+            'password' => 'required|confirmed|min:8',
+        ]);
+
+        DB::table('heads')->insert([
+            'first_name' => $request->input('first_name'),
+            'last_name' => $request->input('last_name'),
+            'department' => $request->input('department'),
+            'email' => $request->input('email'),
+            'password' => Hash::make($request->input('password')),
+            'created_at' => now(),
+        ]);
+
+        return redirect()->route('login')->with('success', 'Head account created successfully! Please log in.');
+    }
+}

@@ -5,10 +5,11 @@ export default function Register() {
     const { data, setData, post, processing, errors } = useForm({
         first_name: '', 
         last_name: '', 
+        dob: '',
+        contact: '',
         email: '', 
         password: '',
         password_confirmation: '',
-        contact_no: '',
     });
 
     const submit = (e) => {
@@ -45,12 +46,20 @@ export default function Register() {
                     {errors.last_name && <p className="text-red-500 text-sm mt-1">{errors.last_name}</p>}
                     
                     <input 
+                        type="date" 
+                        placeholder="Date of Birth" 
+                        className="w-full bg-[#f1f3f6] border-none p-4 rounded-xl outline-none text-gray-700 shadow-inner" 
+                        onChange={e => setData('dob', e.target.value)} 
+                    />
+                    {errors.dob && <p className="text-red-500 text-sm mt-1">{errors.dob}</p>}
+
+                    <input 
                         type="text" 
                         placeholder="Contact No." 
                         className="w-full bg-[#f1f3f6] border-none p-4 rounded-xl outline-none text-gray-700 shadow-inner" 
-                        onChange={e => setData('contact_no', e.target.value)} 
+                        onChange={e => setData('contact', e.target.value)} 
                     />
-                    {errors.contact_no && <p className="text-red-500 text-sm mt-1">{errors.contact_no}</p>}
+                    {errors.contact && <p className="text-red-500 text-sm mt-1">{errors.contact}</p>}
 
                     <input 
                         type="email" 

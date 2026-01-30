@@ -2,31 +2,49 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
     public function store(Request $request)
     {
-        // 1. Validate the incoming data from your form
-        $validated = $request->validate([
+        $table = 'employees';
+
+        // Get actual columns from the employees table
+        $columns = Schema::getColumnListing($table);
+
+        // Build validation rules depending on the employees schema
+        $rules = [
             'first_name' => 'required|string|max:255',
             'last_name'  => 'required|string|max:255',
-            'contact_no' => 'nullable|string|max:20',
-            'email'      => 'required|email|unique:users,email',
+            'dob'        => 'required|date',
+            'contact'    => 'required|string|max:20',
+            'email'      => ['required','email', Rule::unique($table, 'email')],
             'password'   => 'required|confirmed|min:8',
-        ]);
+        ];
 
-        // 2. Create the user in the database
-        User::create([
+        $validated = $request->validate($rules);
+
+        // Prepare insert data (only include fields that exist in the table)
+        $insert = [
             'first_name' => $validated['first_name'],
             'last_name'  => $validated['last_name'],
-            'contact_no' => $validated['contact_no'],
+            'dob'        => $validated['dob'],
+            'contact'    => $validated['contact'],
             'email'      => $validated['email'],
             'password'   => Hash::make($validated['password']),
-        ]);
+            'created_at' => now(),
+            'updated_at' => now(),
+        ];
+
+        // Only keep keys that are actual columns on the table
+        $insert = array_intersect_key($insert, array_flip($columns));
+
+        DB::table($table)->insert($insert);
 
         return redirect()->route('login')->with('success', 'Account created successfully! Please log in.');
     }
