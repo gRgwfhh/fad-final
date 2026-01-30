@@ -233,4 +233,60 @@ class CustomAuthController extends Controller
 
         return redirect()->route('head.dashboard', ['status' => 'success']);
     }
+
+    // Render review log page (Head users only)
+    public function reviewLog(Request $request)
+    {
+        if ($request->session()->get('role') !== 'head') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        $h = DB::table('heads')->where('id', $id)->first();
+
+        if (! $h) {
+            return redirect('/login');
+        }
+
+        $head = [
+            'id' => $h->id,
+            'first_name' => $h->first_name,
+            'last_name' => $h->last_name,
+            'email' => $h->email,
+            'profile_image' => $h->profile_image,
+        ];
+
+        return Inertia::render('ReviewLog', [
+            'head' => $head,
+        ]);
+    }
+
+    // Render requests page (Head users only)
+    public function requestsPage(Request $request)
+    {
+        if ($request->session()->get('role') !== 'head') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        $h = DB::table('heads')->where('id', $id)->first();
+
+        if (! $h) {
+            return redirect('/login');
+        }
+
+        $head = [
+            'id' => $h->id,
+            'first_name' => $h->first_name,
+            'last_name' => $h->last_name,
+            'email' => $h->email,
+            'profile_image' => $h->profile_image,
+        ];
+
+        return Inertia::render('RequestsPage', [
+            'head' => $head,
+        ]);
+    }
 }

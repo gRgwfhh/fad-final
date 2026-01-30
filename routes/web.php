@@ -29,6 +29,10 @@ Route::get('/head_dashboard', [CustomAuthController::class, 'headDashboard'])->n
 
 Route::post('/head/profile/update', [CustomAuthController::class, 'updateHeadProfile'])->name('head.profile.update');
 
+Route::get('/head/review-log', [CustomAuthController::class, 'reviewLog'])->name('head.review.log');
+
+Route::get('/head/requests', [CustomAuthController::class, 'requestsPage'])->name('head.requests');
+
 Route::get('/employee_dashboard', [CustomAuthController::class, 'employeeDashboard'])->name('employee.dashboard');
 
 Route::post('/employee/profile/update', [CustomAuthController::class, 'updateEmployeeProfile'])->name('employee.profile.update');
