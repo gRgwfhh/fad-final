@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import Header from '../Components/Header';
 
-export default function EmployeeDashboard({ employee, status }) {
+export default function EmployeeDashboard({ employee, status, unreadNotifications = 0 }) {
     const [showSuccess, setShowSuccess] = useState(status === 'success');
 
     return (
@@ -14,6 +14,7 @@ export default function EmployeeDashboard({ employee, status }) {
                     user={employee}
                     role="employee"
                     accountLabel="Employee Account"
+                    unreadNotifications={unreadNotifications}
                 />
 
                 <main className="max-w-6xl mx-auto mt-20 px-8 py-24">
@@ -24,7 +25,7 @@ export default function EmployeeDashboard({ employee, status }) {
                         >
                             <span className="font-black text-[#091538] text-2xl uppercase tracking-tight">Human Resources</span>
                         </Link>
-                        {["Records", "Budget", "Accounting", "Supplies", "Procurement"].map((label) => (
+                        {["Records", "Budget", "Accounting", "Supplies"].map((label) => (
                             <button
                                 key={label}
                                 type="button"
@@ -33,6 +34,12 @@ export default function EmployeeDashboard({ employee, status }) {
                                 <span className="font-black text-[#091538] text-2xl uppercase tracking-tight">{label}</span>
                             </button>
                         ))}
+                        <Link
+                            href="/employee/procurement/request"
+                            className="w-full max-w-[420px] h-[120px] bg-white rounded-[20px] shadow-2xl flex items-center justify-center relative transition-all hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-blue-200"
+                        >
+                            <span className="font-black text-[#091538] text-2xl uppercase tracking-tight">Procurement</span>
+                        </Link>
                     </div>
                 </main>
             </div>

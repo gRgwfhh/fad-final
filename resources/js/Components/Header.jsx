@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { router } from '@inertiajs/react';
 
 export default function Header({ user, role = 'head', accountLabel = 'Account', unreadNotifications = 0 }) {
     const firstName = user?.first_name ?? user?.firstname ?? '';
@@ -214,7 +215,7 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
         }
     };
 
-    const handleNotificationRead = async (notificationId) => {
+    const handleNotificationRead = async (notification) => {
         try {
             const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
             await fetch('/notifications/read', {
@@ -224,14 +225,24 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                     'X-CSRF-TOKEN': token,
                     'Accept': 'application/json',
                 },
-                body: JSON.stringify({ notification_id: notificationId }),
+                body: JSON.stringify({ notification_id: notification.id }),
             });
             
             // Update local state
             setNotifications(notifications.map(n => 
-                n.id === notificationId ? { ...n, is_read: true } : n
+                n.id === notification.id ? { ...n, is_read: true } : n
             ));
             setNotificationCount(Math.max(0, notificationCount - 1));
+            
+            // Navigate based on role when notification has a related request
+            if (notification.related_request_id) {
+                setNotificationOpen(false);
+                if (role === 'employee') {
+                    router.visit('/employee_dashboard');
+                } else {
+                    router.visit(`/head/requests?request_id=${notification.related_request_id}`);
+                }
+            }
         } catch (error) {
             console.error('Error marking notification as read:', error);
         }
@@ -339,7 +350,7 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                                     <div 
                                         key={notification.id}
                                         className={`px-4 py-4 hover:bg-gray-50 transition-colors cursor-pointer ${!notification.is_read ? 'bg-blue-50' : ''}`}
-                                        onClick={() => handleNotificationRead(notification.id)}
+                                        onClick={() => handleNotificationRead(notification)}
                                     >
                                         <div className="flex justify-between items-start">
                                             <p className="text-xs font-bold text-gray-700">{notification.title}</p>

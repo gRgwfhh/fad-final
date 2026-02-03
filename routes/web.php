@@ -39,6 +39,7 @@ Route::get('/head/requests', [CustomAuthController::class, 'requestsPage'])->nam
 Route::get('/employee_dashboard', [CustomAuthController::class, 'employeeDashboard'])->name('employee.dashboard');
 
 Route::get('/employee/human-resources/request', [CustomAuthController::class, 'employeeHumanResourcesRequest'])->name('employee.hr.request');
+Route::get('/employee/procurement/request', [CustomAuthController::class, 'employeeProcurementRequest'])->name('employee.procurement.request');
 
 Route::post('/employee/profile/update', [CustomAuthController::class, 'updateEmployeeProfile'])->name('employee.profile.update');
 
@@ -78,6 +79,11 @@ Route::post('/request/approve', [App\Http\Controllers\RequestController::class, 
 Route::post('/request/reject', [App\Http\Controllers\RequestController::class, 'rejectRequest'])->name('request.reject');
 Route::post('/request/complete', [App\Http\Controllers\RequestController::class, 'completeRequest'])->name('request.complete');
 Route::post('/request/submit', [App\Http\Controllers\RequestController::class, 'submitRequest'])->name('request.submit');
+
+// Procurement routes
+Route::post('/procurement/submit', [App\Http\Controllers\ProcurementController::class, 'submitRequest'])->name('procurement.submit');
+Route::post('/procurement/approve', [App\Http\Controllers\ProcurementController::class, 'approveRequest'])->name('procurement.approve');
+Route::post('/procurement/reject', [App\Http\Controllers\ProcurementController::class, 'rejectRequest'])->name('procurement.reject');
 
 // Dashboard - Protected by 'auth' middleware
 Route::get('/dashboard', function () {
