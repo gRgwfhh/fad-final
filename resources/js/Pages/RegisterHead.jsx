@@ -1,7 +1,10 @@
 import React from 'react';
-import { Head, useForm } from '@inertiajs/react';
+import { Head, useForm, usePage } from '@inertiajs/react';
+import Header from '../Components/Header';
 
 export default function RegisterHead() {
+    const [showBack, setShowBack] = React.useState(true);
+    const { admin } = usePage().props;
     const { data, setData, post, processing, errors } = useForm({
         first_name: '',
         last_name: '',
@@ -11,56 +14,134 @@ export default function RegisterHead() {
         password_confirmation: '',
     });
 
+    const departments = [
+        'Human Resources',
+        'Records',
+        'Budget',
+        'Accounting',
+        'Supplies',
+        'Procurement',
+    ];
+
     const submit = (e) => {
         e.preventDefault();
         post('/register-head');
     };
 
     return (
-        <div className="bg-[#091538] min-h-screen flex items-center justify-center p-6" style={{ fontFamily: "'Montserrat', sans-serif" }}>
+        <div className="min-h-screen bg-[#091538]" style={{ fontFamily: "'Montserrat', sans-serif" }}>
             <Head title="Head Registration - FAD Portal" />
 
-            <div className="bg-white w-full max-w-lg p-10 rounded-2xl shadow-2xl">
-                <h1 className="text-4xl font-black text-[#091538] mb-2 uppercase tracking-tight">Head Account</h1>
-                <p className="text-gray-400 font-bold mb-8 text-sm uppercase">Administrative Access Only</p>
+            {/* Back Arrow Button */}
+            <a
+                href="/admin/dashboard"
+                className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                aria-label="Back to Admin Dashboard"
+            >
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                </svg>
+            </a>
 
-                {Object.keys(errors).length > 0 && (
-                    <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded mb-4 w-full text-center text-sm">
-                        {Object.values(errors)[0]}
-                    </div>
-                )}
+            <Header
+                user={admin}
+                role="admin"
+                accountLabel="Admin Account"
+            />
 
-                <form onSubmit={submit} className="w-full space-y-4">
-                    <input type="text" name="first_name" placeholder="First Name" required
-                        className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" onChange={e => setData('first_name', e.target.value)} />
+            <main className="flex items-center justify-center py-10 px-6">
+                <div className="bg-white w-full max-w-lg p-10 rounded-2xl shadow-2xl">
+                    <h1 className="text-4xl font-black text-[#091538] mb-2 uppercase tracking-tight">Head Account</h1>
+                    <p className="text-gray-400 font-bold mb-8 text-sm uppercase">Administrative Access Only</p>
 
-                    <input type="text" name="last_name" placeholder="Last Name" required
-                        className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" onChange={e => setData('last_name', e.target.value)} />
+                    {Object.keys(errors).length > 0 && (
+                        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded mb-4 w-full text-center text-sm">
+                            {Object.values(errors)[0]}
+                        </div>
+                    )}
 
-                    <input type="text" name="department" placeholder="Department (e.g., Finance, Admin)" required
-                        className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" onChange={e => setData('department', e.target.value)} />
+                    <form onSubmit={submit} className="w-full space-y-4">
+                        <input 
+                            type="text" 
+                            name="first_name" 
+                            placeholder="First Name" 
+                            value={data.first_name}
+                            required
+                            className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" 
+                            onChange={e => setData('first_name', e.target.value)} 
+                        />
+                        {errors.first_name && <p className="text-red-500 text-sm mt-1">{errors.first_name}</p>}
 
-                    <input type="email" name="email" placeholder="Official Email" required
-                        className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" onChange={e => setData('email', e.target.value)} />
+                        <input 
+                            type="text" 
+                            name="last_name" 
+                            placeholder="Last Name" 
+                            value={data.last_name}
+                            required
+                            className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" 
+                            onChange={e => setData('last_name', e.target.value)} 
+                        />
+                        {errors.last_name && <p className="text-red-500 text-sm mt-1">{errors.last_name}</p>}
 
-                    <input type="password" name="password" placeholder="Password" required
-                        className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" onChange={e => setData('password', e.target.value)} />
+                        <select 
+                            name="department" 
+                            value={data.department}
+                            required
+                            className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" 
+                            onChange={e => setData('department', e.target.value)}
+                        >
+                            <option value="">Select Department</option>
+                            {departments.map((dept) => (
+                                <option key={dept} value={dept}>{dept}</option>
+                            ))}
+                        </select>
+                        {errors.department && <p className="text-red-500 text-sm mt-1">{errors.department}</p>}
 
-                    <input type="password" name="password_confirmation" placeholder="Confirm Password" required
-                        className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" onChange={e => setData('password_confirmation', e.target.value)} />
+                        <input 
+                            type="email" 
+                            name="email" 
+                            placeholder="Email" 
+                            value={data.email}
+                            required
+                            className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" 
+                            onChange={e => setData('email', e.target.value)} 
+                        />
+                        {errors.email && <p className="text-red-500 text-sm mt-1">{errors.email}</p>}
 
-                    <div className="flex flex-col items-center pt-4">
-                        <button type="submit" disabled={processing}
-                            className="bg-[#091538] text-white font-black px-12 py-3 rounded-xl text-xl hover:opacity-90 transform hover:scale-105 transition-all shadow-lg uppercase">
-                            Register Head
-                        </button>
+                        <input 
+                            type="password" 
+                            name="password" 
+                            placeholder="Password" 
+                            value={data.password}
+                            required
+                            className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" 
+                            onChange={e => setData('password', e.target.value)} 
+                        />
+                        {errors.password && <p className="text-red-500 text-sm mt-1">{errors.password}</p>}
 
-                        <p className="mt-6 text-sm font-bold text-gray-500">
-                            <a href="/login" className="text-[#091538] hover:underline uppercase">Return to Login</a>
-                        </p>
-                    </div>
-                </form>
-            </div>
+                        <input 
+                            type="password" 
+                            name="password_confirmation" 
+                            placeholder="Confirm Password" 
+                            value={data.password_confirmation}
+                            required
+                            className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none" 
+                            onChange={e => setData('password_confirmation', e.target.value)} 
+                        />
+                        {errors.password_confirmation && <p className="text-red-500 text-sm mt-1">{errors.password_confirmation}</p>}
+
+                        <div className="flex flex-col items-center pt-4">
+                            <button 
+                                type="submit" 
+                                disabled={processing}
+                                className="bg-[#091538] text-white font-black px-12 py-3 rounded-xl text-xl hover:opacity-90 transform hover:scale-105 transition-all shadow-lg uppercase"
+                            >
+                                Register Head
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </main>
         </div>
     );
 }

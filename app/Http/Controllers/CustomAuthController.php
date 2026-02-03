@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
 use Illuminate\Validation\Rule;
+use App\Helpers\AuditLogger;
+use App\Helpers\OnlineStatusHelper;
 
 class CustomAuthController extends Controller
 {
@@ -23,7 +25,24 @@ class CustomAuthController extends Controller
         $email = $data['email'];
         $password = $data['password'];
 
-        // 1) Check heads table first
+        // 1) Check admins table first
+        $admin = DB::table('admins')->where('email', $email)->first();
+
+        if ($admin && Hash::check($password, $admin->password)) {
+            $request->session()->regenerate();
+            $request->session()->put(['user_id' => $admin->id, 'role' => 'admin']);
+
+            // Mark admin as online
+            OnlineStatusHelper::markOnline('admin', $admin->id);
+
+            // Log the login
+            $fullName = "{$admin->firstname} {$admin->lastname}";
+            AuditLogger::log('admin', $fullName, 'Login', $admin->email);
+
+            return response()->json(['redirect' => '/admin/dashboard']);
+        }
+
+        // 2) Check heads table
         $head = DB::table('heads')->where('email', $email)->first();
 
         if ($head && Hash::check($password, $head->password)) {
@@ -31,15 +50,29 @@ class CustomAuthController extends Controller
             $request->session()->regenerate();
             $request->session()->put(['user_id' => $head->id, 'role' => 'head']);
 
+            // Mark head as online
+            OnlineStatusHelper::markOnline('head', $head->id);
+
+            // Log the login
+            $fullName = "{$head->first_name} {$head->last_name}";
+            AuditLogger::log('head', $fullName, 'Login', $head->email);
+
             return response()->json(['redirect' => '/head_dashboard']);
         }
 
-        // 2) Check employees table
+        // 3) Check employees table
         $employee = DB::table('employees')->where('email', $email)->first();
 
         if ($employee && Hash::check($password, $employee->password)) {
             $request->session()->regenerate();
             $request->session()->put(['user_id' => $employee->id, 'role' => 'employee']);
+
+            // Mark employee as online
+            OnlineStatusHelper::markOnline('employee', $employee->id);
+
+            // Log the login
+            $fullName = "{$employee->first_name} {$employee->last_name}";
+            AuditLogger::log('employee', $fullName, 'Login', $employee->email);
 
             return response()->json(['redirect' => '/employee_dashboard']);
         }
@@ -52,11 +85,160 @@ class CustomAuthController extends Controller
         ], 422);
     }
 
+    // Render admin dashboard with admin data
+    public function adminDashboard(Request $request)
+    {
+        if ($request->session()->get('role') !== 'admin') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        $a = DB::table('admins')->where('id', $id)->first();
+
+        if (! $a) {
+            return redirect('/login');
+        }
+
+        $admin = [
+            'id' => $a->id,
+            'firstname' => $a->firstname,
+            'lastname' => $a->lastname,
+            'first_name' => $a->firstname,
+            'last_name' => $a->lastname,
+            'email' => $a->email,
+        ];
+
+        // Get real statistics from requests table and user online status
+        $statistics = [
+            'total_requests' => DB::table('requests')->count(),
+            'pending_requests' => DB::table('requests')->where('status', 'pending')->count(),
+            'completed_requests' => DB::table('requests')->whereIn('status', ['approved', 'completed'])->count(),
+            'onlineHeads' => OnlineStatusHelper::getOnlineCount('head'),
+            'totalHeads' => OnlineStatusHelper::getTotalCount('head'),
+            'offlineHeads' => OnlineStatusHelper::getOfflineCount('head'),
+            'onlineEmployees' => OnlineStatusHelper::getOnlineCount('employee'),
+            'totalEmployees' => OnlineStatusHelper::getTotalCount('employee'),
+            'offlineEmployees' => OnlineStatusHelper::getOfflineCount('employee'),
+        ];
+
+        // Get audit logs
+        $auditLogs = DB::table('audit_logs')
+            ->orderBy('created_at', 'desc')
+            ->limit(50)
+            ->get();
+
+        // Get pending requests with employee info
+        $pendingRequests = DB::table('requests')
+            ->join('employees', 'requests.employee_id', '=', 'employees.id')
+            ->where('requests.status', 'pending')
+            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
+            ->orderBy('requests.created_at', 'desc')
+            ->get();
+
+        // Get completed/approved requests with employee info
+        $completedRequests = DB::table('requests')
+            ->join('employees', 'requests.employee_id', '=', 'employees.id')
+            ->whereIn('requests.status', ['approved', 'completed'])
+            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
+            ->orderBy('requests.completed_at', 'desc')
+            ->get();
+
+        // Get archived requests
+        $archivedRequests = DB::table('requests')
+            ->join('employees', 'requests.employee_id', '=', 'employees.id')
+            ->where('requests.status', 'rejected')
+            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
+            ->orderBy('requests.created_at', 'desc')
+            ->get();
+
+        return Inertia::render('Admin/AdminDashboard', [
+            'admin' => $admin,
+            'statistics' => $statistics,
+            'auditLogs' => $auditLogs,
+            'pendingRequests' => $pendingRequests,
+            'completedRequests' => $completedRequests,
+            'archivedRequests' => $archivedRequests,
+        ]);
+    }
+
+    // Update admin profile
+    public function updateAdminProfile(Request $request)
+    {
+        if ($request->session()->get('role') !== 'admin') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        $validated = $request->validate([
+            'first_name' => 'required|string|max:50',
+            'last_name' => 'required|string|max:50',
+            'email' => ['required','email', Rule::unique('admins','email')->ignore($id)],
+        ]);
+
+        $update = [
+            'firstname' => $validated['first_name'],
+            'lastname' => $validated['last_name'],
+            'email' => $validated['email'],
+        ];
+
+        DB::table('admins')->where('id', $id)->update($update);
+
+        // Log the profile edit
+        $fullName = "{$validated['first_name']} {$validated['last_name']}";
+        AuditLogger::log('admin', $fullName, 'Edit Profile', $validated['email']);
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'message' => 'Profile updated successfully']);
+        }
+
+        return redirect()->route('admin.dashboard', ['status' => 'success']);
+    }
+
     /**
      * Logout - clear session and redirect to login
      */
     public function logout(Request $request)
     {
+        // Get user info before invalidating session
+        $userId = $request->session()->get('user_id');
+        $role = $request->session()->get('role');
+
+        if ($userId && $role) {
+            // Mark user as offline
+            OnlineStatusHelper::markOffline($role, $userId);
+
+            // Fetch user details based on role
+            $fullName = '';
+            $email = '';
+
+            if ($role === 'admin') {
+                $user = DB::table('admins')->where('id', $userId)->first();
+                if ($user) {
+                    $fullName = "{$user->firstname} {$user->lastname}";
+                    $email = $user->email;
+                }
+            } elseif ($role === 'head') {
+                $user = DB::table('heads')->where('id', $userId)->first();
+                if ($user) {
+                    $fullName = "{$user->first_name} {$user->last_name}";
+                    $email = $user->email;
+                }
+            } elseif ($role === 'employee') {
+                $user = DB::table('employees')->where('id', $userId)->first();
+                if ($user) {
+                    $fullName = "{$user->first_name} {$user->last_name}";
+                    $email = $user->email;
+                }
+            }
+
+            // Log the logout
+            if ($fullName) {
+                AuditLogger::log($role, $fullName, 'Logout', $email);
+            }
+        }
+
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
@@ -78,6 +260,13 @@ class CustomAuthController extends Controller
         $newPassword = $data['new_password'];
         $hashed = Hash::make($newPassword);
 
+        // Try admins first
+        $updated = DB::table('admins')->where('email', $email)->update(['password' => $hashed]);
+
+        if ($updated) {
+            return response()->json(['message' => 'Admin password updated successfully!', 'type' => 'green']);
+        }
+
         // Try heads
         $updated = DB::table('heads')->where('email', $email)->update(['password' => $hashed]);
 
@@ -93,6 +282,51 @@ class CustomAuthController extends Controller
         }
 
         return response()->json(['errors' => ['email' => ['Email not found in our records.']]], 422);
+    }
+
+    // Change password for head or employee (with current password verification)
+    public function changePassword(Request $request)
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+            'current_password' => ['required', 'string'],
+            'new_password' => ['required', 'string', 'min:8'],
+            'confirm_password' => ['required', 'string', 'same:new_password'],
+        ]);
+
+        $role = $request->session()->get('role');
+        
+        // Determine the correct table based on role
+        if ($role === 'admin') {
+            $table = 'admins';
+        } elseif ($role === 'head') {
+            $table = 'heads';
+        } else {
+            $table = 'employees';
+        }
+
+        $user = DB::table($table)->where('email', $data['email'])->first();
+
+        if (!$user) {
+            return response()->json(['errors' => ['email' => ['Email not found in our records.']]], 422);
+        }
+
+        if (!Hash::check($data['current_password'], $user->password)) {
+            return response()->json(['errors' => ['current_password' => ['Current password is incorrect.']]], 422);
+        }
+
+        DB::table($table)->where('email', $data['email'])->update(['password' => Hash::make($data['new_password'])]);
+
+        // Log the password change
+        $fullName = '';
+        if ($role === 'admin') {
+            $fullName = "{$user->firstname} {$user->lastname}";
+        } else {
+            $fullName = "{$user->first_name} {$user->last_name}";
+        }
+        AuditLogger::log($role, $fullName, 'Change Password', $data['email']);
+
+        return response()->json(['success' => true, 'message' => 'Password changed successfully!']);
     }
 
     // Render employee dashboard with employee data
@@ -122,6 +356,71 @@ class CustomAuthController extends Controller
             'employee' => $employee,
             'status' => $request->query('status', null),
         ]);
+    }
+
+    // Render human resources request form (Employee only)
+    public function employeeHumanResourcesRequest(Request $request)
+    {
+        if ($request->session()->get('role') !== 'employee') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        $emp = DB::table('employees')->where('id', $id)->first();
+
+        if (! $emp) {
+            return redirect('/login');
+        }
+
+        $employee = [
+            'id' => $emp->id,
+            'first_name' => $emp->first_name,
+            'middle_name' => $emp->middle_name,
+            'last_name' => $emp->last_name,
+            'email' => $emp->email,
+            'dob' => $emp->dob,
+            'contact' => $emp->contact,
+            'place_of_birth' => $emp->place_of_birth,
+            'profile_image' => $emp->profile_image,
+            'e_signature' => $emp->e_signature,
+        ];
+
+        return Inertia::render('Employee/HumanResourcesRequest', [
+            'employee' => $employee,
+        ]);
+    }
+
+    // Upload employee e-signature
+    public function uploadEmployeeSignature(Request $request)
+    {
+        if ($request->session()->get('role') !== 'employee') {
+            return response()->json(['error' => 'Unauthorized'], 403);
+        }
+
+        $id = $request->session()->get('user_id');
+
+        $validated = $request->validate([
+            'e_signature' => 'required|image|max:2048',
+        ]);
+
+        if ($request->hasFile('e_signature')) {
+            $file = $request->file('e_signature');
+            $filename = 'signature_'.time().'_'.uniqid().'.'.$file->getClientOriginalExtension();
+            $file->move(public_path('uploads/signatures'), $filename);
+            
+            DB::table('employees')
+                ->where('id', $id)
+                ->update(['e_signature' => 'uploads/signatures/'.$filename]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'E-signature uploaded successfully',
+                'path' => 'uploads/signatures/'.$filename
+            ]);
+        }
+
+        return response()->json(['error' => 'No file uploaded'], 400);
     }
 
     // Update employee profile
@@ -155,6 +454,10 @@ class CustomAuthController extends Controller
 
         DB::table('employees')->where('id', $id)->update($update);
 
+        // Log the profile edit
+        $fullName = "{$validated['first_name']} {$validated['last_name']}";
+        AuditLogger::log('employee', $fullName, 'Edit Profile', $validated['email']);
+
         // Return JSON for AJAX requests, otherwise redirect for regular form submissions
         if ($request->wantsJson()) {
             return response()->json(['success' => true, 'message' => 'Profile updated successfully', 'profile_image' => $update['profile_image'] ?? null]);
@@ -186,10 +489,18 @@ class CustomAuthController extends Controller
             'profile_image' => $h->profile_image,
         ];
 
+        // Get unread notifications count
+        $unreadCount = DB::table('notifications')
+            ->where('recipient_role', 'head')
+            ->where('recipient_id', $id)
+            ->where('is_read', false)
+            ->count();
+
         $categories = ['Human Resources', 'Budgeting', 'Accounting', 'Reports', 'Procurement', 'Supplies'];
 
         return Inertia::render('HeadDashboard', [
             'head' => $head,
+            'unreadNotifications' => $unreadCount,
             'categories' => $categories,
             'status' => $request->query('status', null),
         ]);
@@ -225,6 +536,10 @@ class CustomAuthController extends Controller
         }
 
         DB::table('heads')->where('id', $id)->update($update);
+
+        // Log the profile edit
+        $fullName = "{$validated['first_name']} {$validated['last_name']}";
+        AuditLogger::log('head', $fullName, 'Edit Profile', $validated['email']);
 
         // Return JSON for AJAX requests, otherwise redirect for regular form submissions
         if ($request->wantsJson()) {
@@ -283,10 +598,201 @@ class CustomAuthController extends Controller
             'last_name' => $h->last_name,
             'email' => $h->email,
             'profile_image' => $h->profile_image,
+            'department' => $h->department,
         ];
+
+        // Get unread notifications count
+        $unreadCount = DB::table('notifications')
+            ->where('recipient_role', 'head')
+            ->where('recipient_id', $id)
+            ->where('is_read', false)
+            ->count();
+
+        // Get requests assigned to this head
+        $pendingRequests = DB::table('requests')
+            ->join('employees', 'requests.employee_id', '=', 'employees.id')
+            ->where('requests.assigned_to', $id)
+            ->where('requests.assigned_role', 'head')
+            ->where('requests.status', 'pending')
+            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
+            ->orderBy('requests.created_at', 'desc')
+            ->get()
+            ->map(function ($req) {
+                return (array) $req;
+            });
+
+        $approvedRequests = DB::table('requests')
+            ->join('employees', 'requests.employee_id', '=', 'employees.id')
+            ->where('requests.assigned_to', $id)
+            ->where('requests.assigned_role', 'head')
+            ->whereIn('requests.status', ['approved', 'rejected', 'completed'])
+            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
+            ->orderBy('requests.updated_at', 'desc')
+            ->get()
+            ->map(function ($req) {
+                return (array) $req;
+            });
 
         return Inertia::render('RequestsPage', [
             'head' => $head,
+            'unreadNotifications' => $unreadCount,
+            'pendingRequests' => $pendingRequests,
+            'approvedRequests' => $approvedRequests,
         ]);
     }
-}
+
+    // Render manage accounts page (Admin only)
+    public function manageAccounts(Request $request)
+    {
+        if ($request->session()->get('role') !== 'admin') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        $a = DB::table('admins')->where('id', $id)->first();
+
+        if (! $a) {
+            return redirect('/login');
+        }
+
+        $admin = [
+            'id' => $a->id,
+            'firstname' => $a->firstname,
+            'lastname' => $a->lastname,
+            'email' => $a->email,
+        ];
+
+        // Get statistics for heads and employees
+        $onlineHeads = OnlineStatusHelper::getOnlineCount('head');
+        $totalHeads = OnlineStatusHelper::getTotalCount('head');
+        $offlineHeads = OnlineStatusHelper::getOfflineCount('head');
+
+        $onlineEmployees = OnlineStatusHelper::getOnlineCount('employee');
+        $totalEmployees = OnlineStatusHelper::getTotalCount('employee');
+        $offlineEmployees = OnlineStatusHelper::getOfflineCount('employee');
+
+        // Get sample accounts data
+        $heads = DB::table('heads')->limit(6)->get(['id', 'first_name', 'last_name', 'profile_image'])->toArray();
+        $employees = DB::table('employees')->limit(6)->get(['id', 'first_name', 'last_name', 'profile_image'])->toArray();
+
+        return Inertia::render('Admin/ManageAccounts', [
+            'admin' => $admin,
+            'statistics' => [
+                'onlineHeads' => $onlineHeads,
+                'totalHeads' => $totalHeads,
+                'offlineHeads' => $offlineHeads,
+                'onlineEmployees' => $onlineEmployees,
+                'totalEmployees' => $totalEmployees,
+                'offlineEmployees' => $offlineEmployees,
+            ],
+            'heads' => $heads,
+            'employees' => $employees,
+        ]);
+    }
+
+    // Render audit logs page
+    public function auditLogs(Request $request)
+    {
+        if ($request->session()->get('role') !== 'admin') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        $a = DB::table('admins')->where('id', $id)->first();
+
+        if (! $a) {
+            return redirect('/login');
+        }
+
+        $admin = [
+            'id' => $a->id,
+            'firstname' => $a->firstname,
+            'lastname' => $a->lastname,
+            'first_name' => $a->firstname,
+            'last_name' => $a->lastname,
+            'email' => $a->email,
+        ];
+
+        // Get statistics
+        // Get real statistics from requests table and user online status
+        $statistics = [
+            'total_requests' => DB::table('requests')->count(),
+            'pending_requests' => DB::table('requests')->where('status', 'pending')->count(),
+            'completed_requests' => DB::table('requests')->whereIn('status', ['approved', 'completed'])->count(),
+            'onlineHeads' => DB::table('heads')->where('is_online', true)->count(),
+            'totalHeads' => DB::table('heads')->count(),
+            'offlineHeads' => DB::table('heads')->where('is_online', false)->count(),
+            'onlineEmployees' => DB::table('employees')->where('is_online', true)->count(),
+            'totalEmployees' => DB::table('employees')->count(),
+            'offlineEmployees' => DB::table('employees')->where('is_online', false)->count(),
+        ];
+
+        // Get audit logs ordered by most recent first
+        $logs = DB::table('audit_logs')
+            ->orderBy('logged_at', 'desc')
+            ->limit(100)
+            ->get()
+            ->toArray();
+
+        return Inertia::render('Admin/AuditLogs', [
+            'admin' => $admin,
+            'statistics' => $statistics,
+            'logs' => $logs,
+        ]);
+    }
+
+    // Get notifications for head
+    public function getNotifications(Request $request)
+    {
+        $role = $request->session()->get('role');
+        $userId = $request->session()->get('user_id');
+
+        if (!$role || !$userId) {
+            return response()->json(['error' => 'Unauthorized'], 403);
+        }
+
+        $notifications = DB::table('notifications')
+            ->where('recipient_role', $role)
+            ->where('recipient_id', $userId)
+            ->orderBy('created_at', 'desc')
+            ->limit(20)
+            ->get();
+
+        return response()->json(['notifications' => $notifications]);
+    }
+
+    // Mark notification as read
+    public function markNotificationRead(Request $request)
+    {
+        $role = $request->session()->get('role');
+        $userId = $request->session()->get('user_id');
+        
+        $validated = $request->validate([
+            'notification_id' => 'required|integer|exists:notifications,id',
+        ]);
+
+        DB::table('notifications')
+            ->where('id', $validated['notification_id'])
+            ->where('recipient_role', $role)
+            ->where('recipient_id', $userId)
+            ->update(['is_read' => true, 'updated_at' => now()]);
+
+        return response()->json(['success' => true]);
+    }
+
+    // Mark all notifications as read
+    public function markAllNotificationsRead(Request $request)
+    {
+        $role = $request->session()->get('role');
+        $userId = $request->session()->get('user_id');
+
+        DB::table('notifications')
+            ->where('recipient_role', $role)
+            ->where('recipient_id', $userId)
+            ->where('is_read', false)
+            ->update(['is_read' => true, 'updated_at' => now()]);
+
+        return response()->json(['success' => true]);
+    }}

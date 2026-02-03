@@ -1,6 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 
-export default function Header({ user, role = 'head', accountLabel = 'Account' }) {
+export default function Header({ user, role = 'head', accountLabel = 'Account', unreadNotifications = 0 }) {
+    const firstName = user?.first_name ?? user?.firstname ?? '';
+    const lastName = user?.last_name ?? user?.lastname ?? '';
+    const email = user?.email ?? '';
+    const isAdmin = role === 'admin';
     const initialImageSrc = user?.profile_image 
         ? (user.profile_image.startsWith('http') || user.profile_image.startsWith('/') || user.profile_image.startsWith('data') 
             ? user.profile_image 
@@ -8,16 +12,21 @@ export default function Header({ user, role = 'head', accountLabel = 'Account' }
         : '/images/def_prof.jpg';
 
     const [notificationOpen, setNotificationOpen] = useState(false);
+    const [notifications, setNotifications] = useState([]);
+    const [notificationCount, setNotificationCount] = useState(unreadNotifications);
     const [dropdownOpen, setDropdownOpen] = useState(false);
     const [profileOpen, setProfileOpen] = useState(false);
     const [logoutOpen, setLogoutOpen] = useState(false);
     const [editMode, setEditMode] = useState(false);
     const [showSuccess, setShowSuccess] = useState(false);
+    const [profileTab, setProfileTab] = useState('edit'); // 'edit' or 'password'
+    const [passwordForm, setPasswordForm] = useState({ current_password: '', new_password: '', confirm_password: '' });
+    const [passwordErrors, setPasswordErrors] = useState({});
     const [preview, setPreview] = useState(initialImageSrc);
     const [form, setForm] = useState({
-        first_name: user?.first_name || '',
-        last_name: user?.last_name || '',
-        email: user?.email || '',
+        first_name: firstName || user?.first_name || user?.firstname || '',
+        last_name: lastName || user?.last_name || user?.lastname || '',
+        email: email || user?.email || '',
         profile_image: null,
     });
 
@@ -26,7 +35,7 @@ export default function Header({ user, role = 'head', accountLabel = 'Account' }
     const dropdownRef = useRef();
     const notificationRef = useRef();
     const imageSrc = preview || '/images/def_prof.jpg';
-    const updateEndpoint = role === 'head' ? '/head/profile/update' : '/employee/profile/update';
+    const updateEndpoint = role === 'head' ? '/head/profile/update' : (role === 'employee' ? '/employee/profile/update' : '/admin/profile/update');
     // Display name uses form state to reflect real-time updates
     const displayName = `${form.first_name || 'User'} ${form.last_name || ''}`.trim() || 'User';
 
@@ -102,6 +111,57 @@ export default function Header({ user, role = 'head', accountLabel = 'Account' }
         });
     };
 
+    const handlePasswordChange = async (e) => {
+        e.preventDefault();
+        setPasswordErrors({});
+
+        if (passwordForm.new_password !== passwordForm.confirm_password) {
+            setPasswordErrors({ confirm_password: 'Passwords do not match' });
+            return;
+        }
+
+        const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const endpoint = role === 'head' ? '/head/change-password' : (role === 'employee' ? '/employee/change-password' : '/admin/change-password');
+
+        try {
+            const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': token,
+                },
+                body: JSON.stringify({
+                    email: email,
+                    current_password: passwordForm.current_password,
+                    new_password: passwordForm.new_password,
+                    confirm_password: passwordForm.confirm_password,
+                }),
+            });
+
+            const data = await res.json();
+
+            if (res.status === 200) {
+                setShowSuccess(true);
+                setPasswordForm({ current_password: '', new_password: '', confirm_password: '' });
+                setTimeout(() => {
+                    setProfileOpen(false);
+                    setProfileTab('edit');
+                }, 2000);
+                return;
+            }
+
+            if (res.status === 422 && data.errors) {
+                setPasswordErrors(data.errors);
+            } else {
+                setPasswordErrors({ general: data.message || 'An error occurred' });
+            }
+        } catch (error) {
+            console.error('Password change error:', error);
+            setPasswordErrors({ general: 'Network error' });
+        }
+    };
+
     const handleFile = (file) => {
         if (!file) return;
         const reader = new FileReader();
@@ -134,9 +194,80 @@ export default function Header({ user, role = 'head', accountLabel = 'Account' }
         };
     }, [notificationOpen, dropdownOpen, profileOpen, logoutOpen]);
 
-    const handleNotificationClick = () => {
+    const handleNotificationClick = async () => {
         setNotificationOpen(!notificationOpen);
         setDropdownOpen(false);
+        
+        // Fetch notifications when opening
+        if (!notificationOpen) {
+            try {
+                const response = await fetch('/notifications', {
+                    headers: {
+                        'Accept': 'application/json',
+                    },
+                });
+                const data = await response.json();
+                setNotifications(data.notifications || []);
+            } catch (error) {
+                console.error('Error fetching notifications:', error);
+            }
+        }
+    };
+
+    const handleNotificationRead = async (notificationId) => {
+        try {
+            const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            await fetch('/notifications/read', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': token,
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify({ notification_id: notificationId }),
+            });
+            
+            // Update local state
+            setNotifications(notifications.map(n => 
+                n.id === notificationId ? { ...n, is_read: true } : n
+            ));
+            setNotificationCount(Math.max(0, notificationCount - 1));
+        } catch (error) {
+            console.error('Error marking notification as read:', error);
+        }
+    };
+
+    const handleMarkAllRead = async () => {
+        try {
+            const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            await fetch('/notifications/read-all', {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': token,
+                    'Accept': 'application/json',
+                },
+            });
+            
+            // Update local state
+            setNotifications(notifications.map(n => ({ ...n, is_read: true })));
+            setNotificationCount(0);
+        } catch (error) {
+            console.error('Error marking all as read:', error);
+        }
+    };
+
+    const formatNotificationTime = (timestamp) => {
+        const date = new Date(timestamp);
+        const now = new Date();
+        const diffMs = now - date;
+        const diffMins = Math.floor(diffMs / 60000);
+        
+        if (diffMins < 1) return 'Just now';
+        if (diffMins < 60) return `${diffMins}m ago`;
+        const diffHours = Math.floor(diffMins / 60);
+        if (diffHours < 24) return `${diffHours}h ago`;
+        const diffDays = Math.floor(diffHours / 24);
+        return `${diffDays}d ago`;
     };
 
     const handleDropdownClick = () => {
@@ -180,21 +311,52 @@ export default function Header({ user, role = 'head', accountLabel = 'Account' }
 
                     <button onClick={handleNotificationClick} className="hover:scale-110 transition-transform relative">
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
+                        {notificationCount > 0 && (
+                            <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+                                {notificationCount > 9 ? '9+' : notificationCount}
+                            </span>
+                        )}
                     </button>
                 </div>
 
                 {/* Notification Panel */}
                 {notificationOpen && (
                     <div className="absolute top-20 right-10 w-80 bg-white rounded-xl border border-gray-200 shadow-xl z-50 max-h-96 overflow-y-auto">
-                        <div className="sticky top-0 bg-white border-b border-gray-200 px-4 py-3">
+                        <div className="sticky top-0 bg-white border-b border-gray-200 px-4 py-3 flex justify-between items-center">
                             <p className="text-sm font-black uppercase tracking-widest text-gray-700">Notifications</p>
+                            {notificationCount > 0 && (
+                                <button 
+                                    onClick={handleMarkAllRead}
+                                    className="text-xs text-blue-600 hover:text-blue-800 font-semibold"
+                                >
+                                    Mark all read
+                                </button>
+                            )}
                         </div>
                         <div className="divide-y divide-gray-100">
-                            <div className="px-4 py-4 hover:bg-gray-50 transition-colors cursor-pointer">
-                                <p className="text-xs font-bold text-gray-700">System Notification</p>
-                                <p className="text-xs text-gray-600 mt-1">No new notifications at the moment</p>
-                                <p className="text-[10px] text-gray-400 mt-2">Just now</p>
-                            </div>
+                            {notifications.length > 0 ? (
+                                notifications.map((notification) => (
+                                    <div 
+                                        key={notification.id}
+                                        className={`px-4 py-4 hover:bg-gray-50 transition-colors cursor-pointer ${!notification.is_read ? 'bg-blue-50' : ''}`}
+                                        onClick={() => handleNotificationRead(notification.id)}
+                                    >
+                                        <div className="flex justify-between items-start">
+                                            <p className="text-xs font-bold text-gray-700">{notification.title}</p>
+                                            {!notification.is_read && (
+                                                <span className="bg-blue-500 rounded-full h-2 w-2 flex-shrink-0 mt-1"></span>
+                                            )}
+                                        </div>
+                                        <p className="text-xs text-gray-600 mt-1">{notification.message}</p>
+                                        <p className="text-[10px] text-gray-400 mt-2">{formatNotificationTime(notification.created_at)}</p>
+                                    </div>
+                                ))
+                            ) : (
+                                <div className="px-4 py-4">
+                                    <p className="text-xs font-bold text-gray-700">No Notifications</p>
+                                    <p className="text-xs text-gray-600 mt-1">You're all caught up!</p>
+                                </div>
+                            )}
                         </div>
                     </div>
                 )}
@@ -215,51 +377,138 @@ export default function Header({ user, role = 'head', accountLabel = 'Account' }
 
             {/* Profile Modal */}
             {profileOpen && (
-                <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[100]">
-                    <div className="bg-white rounded-3xl p-10 w-[550px] relative shadow-2xl">
-                        <button onClick={() => { setProfileOpen(false); setEditMode(false); }} className="absolute top-6 right-6 text-3xl text-gray-600 hover:text-gray-900 transition-colors font-black">×</button>
-                        <h2 className="text-2xl font-black text-[#091538] mb-8 uppercase tracking-wider">Your Profile</h2>
+                <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[100] overflow-y-auto">
+                    <div className="bg-white rounded-3xl p-10 w-[550px] relative shadow-2xl my-8">
+                        <button onClick={() => { setProfileOpen(false); setEditMode(false); setProfileTab('edit'); }} className="absolute top-6 right-6 text-3xl text-gray-600 hover:text-gray-900 transition-colors font-black">×</button>
+                        <h2 className="text-2xl font-black text-[#091538] mb-8 uppercase tracking-wider">Your Account</h2>
 
-                        <form onSubmit={submitProfile} className="space-y-6">
-                            <div className="flex flex-col items-center">
-                                <div className="w-32 h-32 rounded-full overflow-hidden border-4 border-gray-200 mb-4 shadow-lg">
-                                    <img src={imageSrc} alt="Profile" className="w-full h-full object-cover" />
+                        {/* Tab Buttons */}
+                        <div className="flex gap-4 mb-8">
+                            <button
+                                onClick={() => { setProfileTab('edit'); setEditMode(false); }}
+                                className={`flex-1 py-2 rounded-lg font-black uppercase tracking-wide transition-colors ${
+                                    profileTab === 'edit'
+                                        ? 'bg-[#091538] text-white'
+                                        : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                }`}
+                            >
+                                Profile
+                            </button>
+                            <button
+                                onClick={() => setProfileTab('password')}
+                                className={`flex-1 py-2 rounded-lg font-black uppercase tracking-wide transition-colors ${
+                                    profileTab === 'password'
+                                        ? 'bg-[#091538] text-white'
+                                        : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                }`}
+                            >
+                                Change Password
+                            </button>
+                        </div>
+
+                        {/* Edit Profile Tab */}
+                        {profileTab === 'edit' && (
+                            <form onSubmit={submitProfile} className="space-y-6">
+                                <div className="flex flex-col items-center">
+                                    <div className="w-32 h-32 rounded-full overflow-hidden border-4 border-gray-200 mb-4 shadow-lg">
+                                        <img src={imageSrc} alt="Profile" className="w-full h-full object-cover" />
+                                    </div>
+                                    {editMode && (
+                                        <>
+                                            <input type="file" ref={fileRef} onChange={(e) => { setForm({ ...form, profile_image: e.target.files[0] }); handleFile(e.target.files[0]); }} accept="image/*" className="hidden" />
+                                            <button type="button" onClick={() => fileRef.current?.click()} className="text-sm font-bold text-blue-600 hover:text-blue-800 underline uppercase tracking-wide">Change Photo</button>
+                                        </>
+                                    )}
                                 </div>
-                                {editMode && (
-                                    <>
-                                        <input type="file" ref={fileRef} onChange={(e) => { setForm({ ...form, profile_image: e.target.files[0] }); handleFile(e.target.files[0]); }} accept="image/*" className="hidden" />
-                                        <button type="button" onClick={() => fileRef.current?.click()} className="text-sm font-bold text-blue-600 hover:text-blue-800 underline uppercase tracking-wide">Change Photo</button>
-                                    </>
-                                )}
-                            </div>
 
-                            <div className="grid grid-cols-2 gap-4">
+                                <div className="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">First Name</label>
+                                        <input type="text" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Last Name</label>
+                                        <input type="text" value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
+                                    </div>
+                                </div>
+
                                 <div>
-                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">First Name</label>
-                                    <input type="text" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Email</label>
+                                    <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
                                 </div>
-                                <div>
-                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Last Name</label>
-                                    <input type="text" value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
+
+                                <div className="flex gap-4 pt-4">
+                                    {!editMode ? (
+                                        <button type="button" onClick={() => setEditMode(true)} className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg">Edit Profile</button>
+                                    ) : (
+                                        <>
+                                            <button type="button" onClick={() => { setEditMode(false); setForm({ first_name: firstName || user?.first_name || user?.firstname || '', last_name: lastName || user?.last_name || user?.lastname || '', email: email || user?.email || '', profile_image: null }); setPreview(initialImageSrc); }} className="flex-1 bg-gray-400 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide">Cancel</button>
+                                            <button type="submit" className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg">Save Changes</button>
+                                        </>
+                                    )}
                                 </div>
-                            </div>
+                            </form>
+                        )}
 
-                            <div>
-                                <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Email</label>
-                                <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
-                            </div>
-
-                            <div className="flex gap-4 pt-4">
-                                {!editMode ? (
-                                    <button type="button" onClick={() => setEditMode(true)} className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg">Edit Profile</button>
-                                ) : (
-                                    <>
-                                        <button type="button" onClick={() => { setEditMode(false); setForm({ first_name: user?.first_name || '', last_name: user?.last_name || '', email: user?.email || '', profile_image: null }); setPreview(initialImageSrc); }} className="flex-1 bg-gray-400 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide">Cancel</button>
-                                        <button type="submit" className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg">Save Changes</button>
-                                    </>
+                        {/* Change Password Tab */}
+                        {profileTab === 'password' && (
+                            <form onSubmit={handlePasswordChange} className="space-y-4">
+                                {passwordErrors.general && (
+                                    <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded text-sm">
+                                        {passwordErrors.general}
+                                    </div>
                                 )}
-                            </div>
-                        </form>
+
+                                <div>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Current Password</label>
+                                    <input
+                                        type="password"
+                                        value={passwordForm.current_password}
+                                        onChange={(e) => setPasswordForm({ ...passwordForm, current_password: e.target.value })}
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
+                                        required
+                                    />
+                                    {passwordErrors.current_password && <p className="text-red-500 text-xs mt-1">{passwordErrors.current_password[0]}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">New Password</label>
+                                    <input
+                                        type="password"
+                                        value={passwordForm.new_password}
+                                        onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })}
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
+                                        required
+                                    />
+                                    {passwordErrors.new_password && <p className="text-red-500 text-xs mt-1">{passwordErrors.new_password[0]}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Confirm Password</label>
+                                    <input
+                                        type="password"
+                                        value={passwordForm.confirm_password}
+                                        onChange={(e) => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })}
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
+                                        required
+                                    />
+                                    {passwordErrors.confirm_password && <p className="text-red-500 text-xs mt-1">{passwordErrors.confirm_password}</p>}
+                                </div>
+
+                                <div className="flex gap-4 pt-4">
+                                    <button
+                                        type="button"
+                                        onClick={() => { setProfileTab('edit'); setPasswordForm({ current_password: '', new_password: '', confirm_password: '' }); setPasswordErrors({}); }}
+                                        className="flex-1 bg-gray-400 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button type="submit" className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg">
+                                        Change Password
+                                    </button>
+                                </div>
+                            </form>
+                        )}
                     </div>
                 </div>
             )}

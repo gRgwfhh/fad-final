@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import Header from '../Components/Header';
 
-export default function HeadDashboard({ head, categories = [], status }) {
+export default function HeadDashboard({ head, categories = [], status, unreadNotifications = 0 }) {
     const [sideMenuOpen, setSideMenuOpen] = useState(false);
     const toggleSideMenu = () => setSideMenuOpen(v => !v);
 
@@ -25,6 +25,7 @@ export default function HeadDashboard({ head, categories = [], status }) {
                 user={head}
                 role="head"
                 accountLabel="Head Account"
+                unreadNotifications={unreadNotifications}
             />
 
             {/* Main Content with Sidebar */}

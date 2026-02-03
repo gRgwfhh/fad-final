@@ -24,6 +24,9 @@
     },
     "dependencies": {
         "@inertiajs/core": "^2.3.11",
-        "react-router-dom": "^7.13.0"
+        "html2canvas": "^1.4.1",
+        "jspdf": "^4.0.0",
+        "react-router-dom": "^7.13.0",
+        "xlsx": "^0.18.5"
     }
 }
