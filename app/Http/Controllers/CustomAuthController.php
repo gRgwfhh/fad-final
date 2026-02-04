@@ -109,48 +109,284 @@ class CustomAuthController extends Controller
             'email' => $a->email,
         ];
 
-        // Get real statistics from requests table and user online status
+        // Get real statistics from all request tables
+        $hrRequests = DB::table('requests')->count();
+        $procurementRequests = DB::table('procurement_requests')->count();
+        $suppliesRequests = DB::table('supplies_requests')->count();
+        $budgetRequests = DB::table('budget_requests')->count();
+        $accountingDocuments = DB::table('accounting_documents')->count();
+        $totalRequests = $hrRequests + $procurementRequests + $suppliesRequests + $budgetRequests + $accountingDocuments;
+
+        $pendingRequests_count = DB::table('requests')->where('status', 'pending')->count() +
+                               DB::table('procurement_requests')->where('status', 'submitted')->count() +
+                               DB::table('supplies_requests')->where('status', 'submitted')->count() +
+                               DB::table('budget_requests')->where('status', 'submitted')->count() +
+                               DB::table('accounting_documents')->where('status', 'submitted')->count();
+
+        $completedRequests_count = DB::table('requests')->whereIn('status', ['approved', 'completed'])->count() +
+                                 DB::table('procurement_requests')->where('status', 'approved')->count() +
+                                 DB::table('supplies_requests')->where('status', 'approved')->count() +
+                                 DB::table('budget_requests')->where('status', 'approved')->count() +
+                                 DB::table('accounting_documents')->where('status', 'approved')->count();
+
         $statistics = [
-            'total_requests' => DB::table('requests')->count(),
-            'pending_requests' => DB::table('requests')->where('status', 'pending')->count(),
-            'completed_requests' => DB::table('requests')->whereIn('status', ['approved', 'completed'])->count(),
-            'onlineHeads' => OnlineStatusHelper::getOnlineCount('head'),
-            'totalHeads' => OnlineStatusHelper::getTotalCount('head'),
-            'offlineHeads' => OnlineStatusHelper::getOfflineCount('head'),
-            'onlineEmployees' => OnlineStatusHelper::getOnlineCount('employee'),
-            'totalEmployees' => OnlineStatusHelper::getTotalCount('employee'),
-            'offlineEmployees' => OnlineStatusHelper::getOfflineCount('employee'),
+            'total_requests' => $totalRequests,
+            'pending_requests' => $pendingRequests_count,
+            'completed_requests' => $completedRequests_count,
+            'totalHeads' => DB::table('heads')->count(),
+            'totalEmployees' => DB::table('employees')->count(),
+            'totalAdmins' => DB::table('admins')->count(),
         ];
 
-        // Get audit logs
+        // Get audit logs from all actions
         $auditLogs = DB::table('audit_logs')
             ->orderBy('created_at', 'desc')
             ->limit(50)
             ->get();
 
-        // Get pending requests with employee info
-        $pendingRequests = DB::table('requests')
+        // Get all pending requests from all modules
+        $pendingRequests = [];
+
+        // HR Requests
+        $hrPending = DB::table('requests')
             ->join('employees', 'requests.employee_id', '=', 'employees.id')
             ->where('requests.status', 'pending')
-            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
-            ->orderBy('requests.created_at', 'desc')
+            ->select(
+                'requests.id',
+                'requests.created_at as submitted_at',
+                DB::raw("'HR Request' as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
             ->get();
+        $pendingRequests = array_merge($pendingRequests, $hrPending->toArray());
 
-        // Get completed/approved requests with employee info
-        $completedRequests = DB::table('requests')
+        // Procurement Requests
+        $procPending = DB::table('procurement_requests')
+            ->join('employees', 'procurement_requests.employee_id', '=', 'employees.id')
+            ->where('procurement_requests.status', 'pending')
+            ->select(
+                'procurement_requests.id',
+                'procurement_requests.created_at as submitted_at',
+                DB::raw("'Procurement Request' as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $pendingRequests = array_merge($pendingRequests, $procPending->toArray());
+
+        // Supplies Requests
+        $supPending = DB::table('supplies_requests')
+            ->join('employees', 'supplies_requests.user_id', '=', 'employees.id')
+            ->where('supplies_requests.status', 'submitted')
+            ->select(
+                'supplies_requests.id',
+                'supplies_requests.created_at as submitted_at',
+                DB::raw("'Supplies RIS' as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $pendingRequests = array_merge($pendingRequests, $supPending->toArray());
+
+        // Budget Requests
+        $budPending = DB::table('budget_requests')
+            ->join('employees', 'budget_requests.user_id', '=', 'employees.id')
+            ->where('budget_requests.status', 'submitted')
+            ->select(
+                'budget_requests.id',
+                'budget_requests.created_at as submitted_at',
+                DB::raw("'Budget PCV' as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $pendingRequests = array_merge($pendingRequests, $budPending->toArray());
+
+        // Accounting Documents
+        $accPending = DB::table('accounting_documents')
+            ->join('employees', 'accounting_documents.user_id', '=', 'employees.id')
+            ->where('accounting_documents.status', 'submitted')
+            ->select(
+                'accounting_documents.id',
+                'accounting_documents.created_at as submitted_at',
+                DB::raw("CONCAT(accounting_documents.document_type, ' Document') as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $pendingRequests = array_merge($pendingRequests, $accPending->toArray());
+
+        // Sort by submitted_at descending
+        usort($pendingRequests, function($a, $b) {
+            return strtotime($b->submitted_at) - strtotime($a->submitted_at);
+        });
+
+        // Get all completed requests from all modules
+        $completedRequests = [];
+
+        // HR Completed
+        $hrCompleted = DB::table('requests')
             ->join('employees', 'requests.employee_id', '=', 'employees.id')
             ->whereIn('requests.status', ['approved', 'completed'])
-            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
-            ->orderBy('requests.completed_at', 'desc')
+            ->select(
+                'requests.id',
+                'requests.created_at as submitted_at',
+                'requests.updated_at as completed_at',
+                DB::raw("'HR Request' as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
             ->get();
+        $completedRequests = array_merge($completedRequests, $hrCompleted->toArray());
 
-        // Get archived requests
-        $archivedRequests = DB::table('requests')
+        // Procurement Completed
+        $procCompleted = DB::table('procurement_requests')
+            ->join('employees', 'procurement_requests.employee_id', '=', 'employees.id')
+            ->where('procurement_requests.status', 'approved')
+            ->select(
+                'procurement_requests.id',
+                'procurement_requests.created_at as submitted_at',
+                'procurement_requests.approved_at as completed_at',
+                DB::raw("'Procurement Request' as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $completedRequests = array_merge($completedRequests, $procCompleted->toArray());
+
+        // Supplies Completed
+        $supCompleted = DB::table('supplies_requests')
+            ->join('employees', 'supplies_requests.user_id', '=', 'employees.id')
+            ->where('supplies_requests.status', 'approved')
+            ->select(
+                'supplies_requests.id',
+                'supplies_requests.created_at as submitted_at',
+                'supplies_requests.updated_at as completed_at',
+                DB::raw("'Supplies RIS' as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $completedRequests = array_merge($completedRequests, $supCompleted->toArray());
+
+        // Budget Completed
+        $budCompleted = DB::table('budget_requests')
+            ->join('employees', 'budget_requests.user_id', '=', 'employees.id')
+            ->where('budget_requests.status', 'approved')
+            ->select(
+                'budget_requests.id',
+                'budget_requests.created_at as submitted_at',
+                'budget_requests.updated_at as completed_at',
+                DB::raw("'Budget PCV' as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $completedRequests = array_merge($completedRequests, $budCompleted->toArray());
+
+        // Accounting Completed
+        $accCompleted = DB::table('accounting_documents')
+            ->join('employees', 'accounting_documents.user_id', '=', 'employees.id')
+            ->where('accounting_documents.status', 'approved')
+            ->select(
+                'accounting_documents.id',
+                'accounting_documents.created_at as submitted_at',
+                'accounting_documents.updated_at as completed_at',
+                DB::raw("CONCAT(accounting_documents.document_type, ' Document') as form_type"),
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $completedRequests = array_merge($completedRequests, $accCompleted->toArray());
+
+        // Sort by completed_at descending
+        usort($completedRequests, function($a, $b) {
+            return strtotime($b->completed_at) - strtotime($a->completed_at);
+        });
+
+        // Get all archived/rejected requests from all modules
+        $archivedRequests = [];
+
+        // HR Archived
+        $hrArchived = DB::table('requests')
             ->join('employees', 'requests.employee_id', '=', 'employees.id')
             ->where('requests.status', 'rejected')
-            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
-            ->orderBy('requests.created_at', 'desc')
+            ->select(
+                'requests.id',
+                'requests.created_at',
+                DB::raw("'HR Request' as title"),
+                'requests.status',
+                'employees.first_name',
+                'employees.last_name'
+            )
             ->get();
+        $archivedRequests = array_merge($archivedRequests, $hrArchived->toArray());
+
+        // Procurement Archived
+        $procArchived = DB::table('procurement_requests')
+            ->join('employees', 'procurement_requests.employee_id', '=', 'employees.id')
+            ->where('procurement_requests.status', 'rejected')
+            ->select(
+                'procurement_requests.id',
+                'procurement_requests.created_at',
+                DB::raw("'Procurement Request' as title"),
+                'procurement_requests.status',
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $archivedRequests = array_merge($archivedRequests, $procArchived->toArray());
+
+        // Supplies Archived
+        $supArchived = DB::table('supplies_requests')
+            ->join('employees', 'supplies_requests.user_id', '=', 'employees.id')
+            ->where('supplies_requests.status', 'rejected')
+            ->select(
+                'supplies_requests.id',
+                'supplies_requests.created_at',
+                DB::raw("'Supplies RIS' as title"),
+                'supplies_requests.status',
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $archivedRequests = array_merge($archivedRequests, $supArchived->toArray());
+
+        // Budget Archived
+        $budArchived = DB::table('budget_requests')
+            ->join('employees', 'budget_requests.user_id', '=', 'employees.id')
+            ->where('budget_requests.status', 'rejected')
+            ->select(
+                'budget_requests.id',
+                'budget_requests.created_at',
+                DB::raw("'Budget PCV' as title"),
+                'budget_requests.status',
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $archivedRequests = array_merge($archivedRequests, $budArchived->toArray());
+
+        // Accounting Archived
+        $accArchived = DB::table('accounting_documents')
+            ->join('employees', 'accounting_documents.user_id', '=', 'employees.id')
+            ->where('accounting_documents.status', 'rejected')
+            ->select(
+                'accounting_documents.id',
+                'accounting_documents.created_at',
+                DB::raw("CONCAT(accounting_documents.document_type, ' Document') as title"),
+                'accounting_documents.status',
+                'employees.first_name',
+                'employees.last_name'
+            )
+            ->get();
+        $archivedRequests = array_merge($archivedRequests, $accArchived->toArray());
+
+        // Sort by created_at descending
+        usort($archivedRequests, function($a, $b) {
+            return strtotime($b->created_at) - strtotime($a->created_at);
+        });
 
         return Inertia::render('Admin/AdminDashboard', [
             'admin' => $admin,
@@ -368,13 +604,18 @@ class CustomAuthController extends Controller
     // Render human resources request form (Employee only)
     public function employeeHumanResourcesRequest(Request $request)
     {
-        if ($request->session()->get('role') !== 'employee') {
+        $role = $request->session()->get('role');
+        if ($role !== 'employee' && $role !== 'head') {
             return redirect('/login');
         }
 
         $id = $request->session()->get('user_id');
 
-        $emp = DB::table('employees')->where('id', $id)->first();
+        if ($role === 'employee') {
+            $emp = DB::table('employees')->where('id', $id)->first();
+        } else {
+            $emp = DB::table('heads')->where('id', $id)->first();
+        }
 
         if (! $emp) {
             return redirect('/login');
@@ -383,18 +624,19 @@ class CustomAuthController extends Controller
         $employee = [
             'id' => $emp->id,
             'first_name' => $emp->first_name,
-            'middle_name' => $emp->middle_name,
+            'middle_name' => $emp->middle_name ?? null,
             'last_name' => $emp->last_name,
             'email' => $emp->email,
-            'dob' => $emp->dob,
-            'contact' => $emp->contact,
-            'place_of_birth' => $emp->place_of_birth,
-            'profile_image' => $emp->profile_image,
-            'e_signature' => $emp->e_signature,
+            'dob' => $emp->dob ?? null,
+            'contact' => $emp->contact ?? null,
+            'place_of_birth' => $emp->place_of_birth ?? null,
+            'profile_image' => $emp->profile_image ?? null,
+            'e_signature' => $emp->e_signature ?? null,
         ];
 
+        $notifRole = ($role === 'employee') ? 'employee' : 'head';
         $unreadCount = DB::table('notifications')
-            ->where('recipient_role', 'employee')
+            ->where('recipient_role', $notifRole)
             ->where('recipient_id', $id)
             ->where('is_read', false)
             ->count();
@@ -405,16 +647,21 @@ class CustomAuthController extends Controller
         ]);
     }
 
-    // Render procurement request forms (Employee only)
+    // Render procurement request forms (Employee and Head)
     public function employeeProcurementRequest(Request $request)
     {
-        if ($request->session()->get('role') !== 'employee') {
+        $role = $request->session()->get('role');
+        if ($role !== 'employee' && $role !== 'head') {
             return redirect('/login');
         }
 
         $id = $request->session()->get('user_id');
 
-        $emp = DB::table('employees')->where('id', $id)->first();
+        if ($role === 'employee') {
+            $emp = DB::table('employees')->where('id', $id)->first();
+        } else {
+            $emp = DB::table('heads')->where('id', $id)->first();
+        }
 
         if (! $emp) {
             return redirect('/login');
@@ -423,23 +670,180 @@ class CustomAuthController extends Controller
         $employee = [
             'id' => $emp->id,
             'first_name' => $emp->first_name,
-            'middle_name' => $emp->middle_name,
+            'middle_name' => $emp->middle_name ?? null,
             'last_name' => $emp->last_name,
             'email' => $emp->email,
-            'dob' => $emp->dob,
-            'contact' => $emp->contact,
-            'place_of_birth' => $emp->place_of_birth,
-            'profile_image' => $emp->profile_image,
-            'e_signature' => $emp->e_signature,
+            'dob' => $emp->dob ?? null,
+            'contact' => $emp->contact ?? null,
+            'place_of_birth' => $emp->place_of_birth ?? null,
+            'profile_image' => $emp->profile_image ?? null,
+            'e_signature' => $emp->e_signature ?? null,
         ];
 
+        $notifRole = ($role === 'employee') ? 'employee' : 'head';
         $unreadCount = DB::table('notifications')
-            ->where('recipient_role', 'employee')
+            ->where('recipient_role', $notifRole)
             ->where('recipient_id', $id)
             ->where('is_read', false)
             ->count();
 
         return Inertia::render('Employee/ProcurementRequest', [
+            'employee' => $employee,
+            'unreadNotifications' => $unreadCount,
+        ]);
+    }
+
+    // Render supplies request page (RIS - Requisition and Issue Slip) (Employee and Head)
+    public function employeeSuppliesRequest(Request $request)
+    {
+        $role = $request->session()->get('role');
+        if ($role !== 'employee' && $role !== 'head') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        if ($role === 'employee') {
+            $emp = DB::table('employees')->where('id', $id)->first();
+        } else {
+            $emp = DB::table('heads')->where('id', $id)->first();
+        }
+
+        if (! $emp) {
+            return redirect('/login');
+        }
+
+        $employee = [
+            'id' => $emp->id,
+            'first_name' => $emp->first_name,
+            'middle_name' => $emp->middle_name ?? null,
+            'last_name' => $emp->last_name,
+            'email' => $emp->email,
+            'dob' => $emp->dob ?? null,
+            'contact' => $emp->contact ?? null,
+            'place_of_birth' => $emp->place_of_birth ?? null,
+            'profile_image' => $emp->profile_image ?? null,
+            'e_signature' => $emp->e_signature ?? null,
+        ];
+
+        $notifRole = ($role === 'employee') ? 'employee' : 'head';
+        $unreadCount = DB::table('notifications')
+            ->where('recipient_role', $notifRole)
+            ->where('recipient_id', $id)
+            ->where('is_read', false)
+            ->count();
+
+        return Inertia::render('Employee/SuppliesPage', [
+            'employee' => $employee,
+            'unreadNotifications' => $unreadCount,
+        ]);
+    }
+
+    // Render budget request page (Petty Cash Voucher) (Employee and Head)
+    public function employeeBudgetRequest(Request $request, $requestId = null)
+    {
+        $role = $request->session()->get('role');
+        if ($role !== 'employee' && $role !== 'head') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        if ($role === 'employee') {
+            $emp = DB::table('employees')->where('id', $id)->first();
+        } else {
+            $emp = DB::table('heads')->where('id', $id)->first();
+        }
+
+        if (! $emp) {
+            return redirect('/login');
+        }
+
+        // Build employee array with conditional field access for different table structures
+        $employee = [
+            'id' => $emp->id,
+            'first_name' => $emp->first_name,
+            'middle_name' => isset($emp->middle_name) ? $emp->middle_name : null,
+            'last_name' => $emp->last_name,
+            'email' => $emp->email ?? null,
+            'dob' => isset($emp->dob) ? $emp->dob : null,
+            'contact' => isset($emp->contact) ? $emp->contact : null,
+            'place_of_birth' => isset($emp->place_of_birth) ? $emp->place_of_birth : null,
+            'profile_image' => $emp->profile_image ?? null,
+            'e_signature' => isset($emp->e_signature) ? $emp->e_signature : null,
+        ];
+
+        $budgetRequest = null;
+        $isApproved = false;
+
+        if ($requestId) {
+            $budgetRequest = DB::table('budget_requests')
+                ->where('id', $requestId)
+                ->where('user_id', $id)
+                ->first();
+
+            if ($budgetRequest) {
+                $isApproved = ($budgetRequest->status === 'approved');
+            }
+        }
+
+        $notifRole = ($role === 'employee') ? 'employee' : 'head';
+        $unreadCount = DB::table('notifications')
+            ->where('recipient_role', $notifRole)
+            ->where('recipient_id', $id)
+            ->where('is_read', false)
+            ->count();
+
+        return Inertia::render('Employee/BudgetRequest', [
+            'employee' => $employee,
+            'budgetRequest' => $budgetRequest,
+            'isApproved' => $isApproved,
+            'role' => $role,
+            'unreadNotifications' => $unreadCount,
+        ]);
+    }
+
+    // Render accounting request page (COAF and CNPCA) (Employee and Head)
+    public function employeeAccountingRequest(Request $request)
+    {
+        $role = $request->session()->get('role');
+        if ($role !== 'employee' && $role !== 'head') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+
+        if ($role === 'employee') {
+            $emp = DB::table('employees')->where('id', $id)->first();
+        } else {
+            $emp = DB::table('heads')->where('id', $id)->first();
+        }
+
+        if (! $emp) {
+            return redirect('/login');
+        }
+
+        $employee = [
+            'id' => $emp->id,
+            'first_name' => $emp->first_name,
+            'middle_name' => $emp->middle_name ?? null,
+            'last_name' => $emp->last_name,
+            'email' => $emp->email,
+            'dob' => $emp->dob ?? null,
+            'contact' => $emp->contact ?? null,
+            'place_of_birth' => $emp->place_of_birth ?? null,
+            'profile_image' => $emp->profile_image ?? null,
+            'e_signature' => $emp->e_signature ?? null,
+        ];
+
+        $notifRole = ($role === 'employee') ? 'employee' : 'head';
+        $unreadCount = DB::table('notifications')
+            ->where('recipient_role', $notifRole)
+            ->where('recipient_id', $id)
+            ->where('is_read', false)
+            ->count();
+
+        return Inertia::render('Employee/AccountingRequest', [
             'employee' => $employee,
             'unreadNotifications' => $unreadCount,
         ]);
@@ -631,8 +1035,16 @@ class CustomAuthController extends Controller
             ->where('status', 'pending')
             ->count();
 
+        $budgetPending = DB::table('budget_requests')
+            ->where('status', 'submitted')
+            ->count();
+
         if ($procurementPending > 0) {
             $pendingCounts['Procurement'] = $procurementPending;
+        }
+
+        if ($budgetPending > 0) {
+            $pendingCounts['Budgeting'] = $budgetPending;
         }
 
         return Inertia::render('HeadDashboard', [
@@ -708,10 +1120,89 @@ class CustomAuthController extends Controller
             'last_name' => $h->last_name,
             'email' => $h->email,
             'profile_image' => $h->profile_image,
+            'department' => $h->department,
         ];
+
+        // Map department names to form types for filtering
+        $departmentFormTypeMap = [
+            'Human Resources' => 'Human Resources',
+            'Accounting' => 'Accounting',
+            'Budgeting' => 'Budgeting',
+            'Procurement' => 'Procurement',
+            'Reports' => 'Reports',
+            'Supplies' => 'Supplies',
+        ];
+
+        $headDepartment = $h->department;
+
+        // Fetch requests from the requests table filtered by department
+        $generalRequestsQuery = DB::table('requests')
+            ->join('employees', 'requests.employee_id', '=', 'employees.id')
+            ->leftJoin('heads', 'requests.assigned_to', '=', 'heads.id')
+            ->select(
+                'requests.id',
+                DB::raw("CONCAT(employees.first_name, ' ', employees.last_name) as requestee"),
+                'requests.submitted_at as dateFiled',
+                'requests.status',
+                DB::raw("CONCAT(heads.first_name, ' ', heads.last_name) as receivedBy"),
+                'requests.form_type as receivedFrom',
+                'requests.title',
+                'requests.description',
+                'requests.department'
+            );
+
+        // Filter by department if mapping exists
+        if (isset($departmentFormTypeMap[$headDepartment])) {
+            $generalRequestsQuery->where(function($query) use ($headDepartment, $departmentFormTypeMap) {
+                $query->where('requests.department', $headDepartment)
+                      ->orWhere('requests.form_type', $departmentFormTypeMap[$headDepartment]);
+            });
+        }
+
+        $generalRequests = $generalRequestsQuery
+            ->orderBy('requests.submitted_at', 'desc')
+            ->get();
+
+        // Fetch procurement requests (only for Procurement department heads)
+        $procurementRequests = collect([]);
+        if ($headDepartment === 'Procurement') {
+            $procurementRequests = DB::table('procurement_requests')
+                ->join('employees', 'procurement_requests.employee_id', '=', 'employees.id')
+                ->leftJoin('heads', 'procurement_requests.assigned_to', '=', 'heads.id')
+                ->select(
+                    'procurement_requests.id',
+                    DB::raw("CONCAT(employees.first_name, ' ', employees.last_name) as requestee"),
+                    'procurement_requests.submitted_at as dateFiled',
+                    'procurement_requests.status',
+                    DB::raw("CONCAT(heads.first_name, ' ', heads.last_name) as receivedBy"),
+                    'procurement_requests.department as receivedFrom',
+                    'procurement_requests.title',
+                    'procurement_requests.purpose as description'
+                )
+                ->orderBy('procurement_requests.submitted_at', 'desc')
+                ->get();
+        }
+
+        // Merge both collections
+        $allRequests = $generalRequests->concat($procurementRequests)
+            ->sortByDesc('dateFiled')
+            ->values()
+            ->map(function ($item) {
+                return [
+                    'id' => $item->id,
+                    'requestee' => $item->requestee ?? 'Unknown',
+                    'dateFiled' => $item->dateFiled ? date('Y-m-d', strtotime($item->dateFiled)) : 'N/A',
+                    'status' => ucfirst($item->status ?? 'pending'),
+                    'receivedBy' => $item->receivedBy ?? 'Not Assigned',
+                    'receivedFrom' => $item->receivedFrom ?? 'General',
+                    'title' => $item->title ?? '',
+                    'description' => $item->description ?? '',
+                ];
+            });
 
         return Inertia::render('ReviewLog', [
             'head' => $head,
+            'reviewLogData' => $allRequests,
         ]);
     }
 
@@ -763,7 +1254,19 @@ class CustomAuthController extends Controller
             ->join('employees', 'requests.employee_id', '=', 'employees.id')
             ->where('requests.assigned_to', $id)
             ->where('requests.assigned_role', 'head')
-            ->whereIn('requests.status', ['approved', 'rejected', 'completed'])
+            ->whereIn('requests.status', ['approved', 'completed'])
+            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email', 'employees.e_signature')
+            ->orderBy('requests.updated_at', 'desc')
+            ->get()
+            ->map(function ($req) {
+                return (array) $req;
+            });
+
+        $hrRejectedRequests = DB::table('requests')
+            ->join('employees', 'requests.employee_id', '=', 'employees.id')
+            ->where('requests.assigned_to', $id)
+            ->where('requests.assigned_role', 'head')
+            ->where('requests.status', 'rejected')
             ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email', 'employees.e_signature')
             ->orderBy('requests.updated_at', 'desc')
             ->get()
@@ -774,6 +1277,7 @@ class CustomAuthController extends Controller
         // Get procurement requests if this is a procurement head
         $procurementPendingRequests = [];
         $procurementApprovedRequests = [];
+        $procurementRejectedRequests = [];
         
         if ($h->department === 'Procurement') {
             $procurementPendingRequests = DB::table('procurement_requests')
@@ -795,17 +1299,119 @@ class CustomAuthController extends Controller
                 ->map(function ($req) {
                     return (array) $req;
                 });
+
+            $procurementRejectedRequests = DB::table('procurement_requests')
+                ->join('employees', 'procurement_requests.employee_id', '=', 'employees.id')
+                ->where('procurement_requests.status', 'rejected')
+                ->select('procurement_requests.*', 'employees.first_name', 'employees.last_name', 'employees.email', 'employees.e_signature')
+                ->orderBy('procurement_requests.updated_at', 'desc')
+                ->get()
+                ->map(function ($req) {
+                    return (array) $req;
+                });
         }
 
-        // Merge HR and procurement requests
-        $pendingRequests = array_merge($hrPendingRequests->toArray(), $procurementPendingRequests instanceof \Illuminate\Support\Collection ? $procurementPendingRequests->toArray() : $procurementPendingRequests);
-        $approvedRequests = array_merge($hrApprovedRequests->toArray(), $procurementApprovedRequests instanceof \Illuminate\Support\Collection ? $procurementApprovedRequests->toArray() : $procurementApprovedRequests);
+        // Get budget requests if this is a budget head
+        $budgetPendingRequests = [];
+        $budgetApprovedRequests = [];
+        $budgetRejectedRequests = [];
+
+        if ($h->department === 'Budget') {
+            $budgetPendingRequests = DB::table('budget_requests')
+                ->join('employees', 'budget_requests.user_id', '=', 'employees.id')
+                ->where('budget_requests.status', 'submitted')
+                ->select(
+                    'budget_requests.id',
+                    'budget_requests.pcv_no',
+                    'budget_requests.status',
+                    'budget_requests.created_at as submitted_at',
+                    DB::raw("'Budget PCV' as form_type"),
+                    DB::raw("'Budget' as department"),
+                    'employees.first_name',
+                    'employees.last_name',
+                    'employees.email',
+                    'employees.e_signature'
+                )
+                ->orderBy('budget_requests.created_at', 'desc')
+                ->get()
+                ->map(function ($req) {
+                    return (array) $req;
+                });
+
+            $budgetApprovedRequests = DB::table('budget_requests')
+                ->join('employees', 'budget_requests.user_id', '=', 'employees.id')
+                ->where('budget_requests.status', 'approved')
+                ->select(
+                    'budget_requests.id',
+                    'budget_requests.pcv_no',
+                    'budget_requests.status',
+                    'budget_requests.created_at as submitted_at',
+                    'budget_requests.updated_at',
+                    DB::raw("'Budget PCV' as form_type"),
+                    DB::raw("'Budget' as department"),
+                    'employees.first_name',
+                    'employees.last_name',
+                    'employees.email',
+                    'employees.e_signature'
+                )
+                ->orderBy('budget_requests.updated_at', 'desc')
+                ->get()
+                ->values()
+                ->map(function ($req, $index) {
+                    $row = (array) $req;
+                    $pcvNo = $row['pcv_no'] ?? '';
+                    if ($pcvNo === '' || str_starts_with($pcvNo, 'PENDING')) {
+                        $year = date('Y', strtotime($row['updated_at'] ?? $row['submitted_at'] ?? 'now'));
+                        $row['pcv_no'] = 'PCV-' . $year . '-' . str_pad($index + 1, 5, '0', STR_PAD_LEFT);
+                    }
+                    return $row;
+                });
+
+            $budgetRejectedRequests = DB::table('budget_requests')
+                ->join('employees', 'budget_requests.user_id', '=', 'employees.id')
+                ->where('budget_requests.status', 'rejected')
+                ->select(
+                    'budget_requests.id',
+                    'budget_requests.pcv_no',
+                    'budget_requests.status',
+                    'budget_requests.created_at as submitted_at',
+                    DB::raw("'Budget PCV' as form_type"),
+                    DB::raw("'Budget' as department"),
+                    'employees.first_name',
+                    'employees.last_name',
+                    'employees.email',
+                    'employees.e_signature'
+                )
+                ->orderBy('budget_requests.updated_at', 'desc')
+                ->get()
+                ->map(function ($req) {
+                    return (array) $req;
+                });
+        }
+
+        // Merge HR, procurement, and budget requests
+        $pendingRequests = array_merge(
+            $hrPendingRequests->toArray(),
+            $procurementPendingRequests instanceof \Illuminate\Support\Collection ? $procurementPendingRequests->toArray() : $procurementPendingRequests,
+            $budgetPendingRequests instanceof \Illuminate\Support\Collection ? $budgetPendingRequests->toArray() : $budgetPendingRequests
+        );
+        $approvedRequests = array_merge(
+            $hrApprovedRequests->toArray(),
+            $procurementApprovedRequests instanceof \Illuminate\Support\Collection ? $procurementApprovedRequests->toArray() : $procurementApprovedRequests,
+            $budgetApprovedRequests instanceof \Illuminate\Support\Collection ? $budgetApprovedRequests->toArray() : $budgetApprovedRequests
+        );
+        $rejectedRequests = array_merge(
+            $hrRejectedRequests->toArray(),
+            $procurementRejectedRequests instanceof \Illuminate\Support\Collection ? $procurementRejectedRequests->toArray() : $procurementRejectedRequests,
+            $budgetRejectedRequests instanceof \Illuminate\Support\Collection ? $budgetRejectedRequests->toArray() : $budgetRejectedRequests
+        );
 
         return Inertia::render('RequestsPage', [
             'head' => $head,
             'unreadNotifications' => $unreadCount,
             'pendingRequests' => $pendingRequests,
             'approvedRequests' => $approvedRequests,
+            'rejectedRequests' => $rejectedRequests,
         ]);
     }
 
@@ -831,14 +1437,10 @@ class CustomAuthController extends Controller
             'email' => $a->email,
         ];
 
-        // Get statistics for heads and employees
-        $onlineHeads = OnlineStatusHelper::getOnlineCount('head');
-        $totalHeads = OnlineStatusHelper::getTotalCount('head');
-        $offlineHeads = OnlineStatusHelper::getOfflineCount('head');
-
-        $onlineEmployees = OnlineStatusHelper::getOnlineCount('employee');
-        $totalEmployees = OnlineStatusHelper::getTotalCount('employee');
-        $offlineEmployees = OnlineStatusHelper::getOfflineCount('employee');
+        // Get statistics for heads, employees, and admins
+        $totalHeads = DB::table('heads')->count();
+        $totalEmployees = DB::table('employees')->count();
+        $totalAdmins = DB::table('admins')->count();
 
         // Get sample accounts data
         $heads = DB::table('heads')->limit(6)->get(['id', 'first_name', 'last_name', 'profile_image'])->toArray();
@@ -847,12 +1449,9 @@ class CustomAuthController extends Controller
         return Inertia::render('Admin/ManageAccounts', [
             'admin' => $admin,
             'statistics' => [
-                'onlineHeads' => $onlineHeads,
                 'totalHeads' => $totalHeads,
-                'offlineHeads' => $offlineHeads,
-                'onlineEmployees' => $onlineEmployees,
                 'totalEmployees' => $totalEmployees,
-                'offlineEmployees' => $offlineEmployees,
+                'totalAdmins' => $totalAdmins,
             ],
             'heads' => $heads,
             'employees' => $employees,
@@ -963,4 +1562,135 @@ class CustomAuthController extends Controller
             ->update(['is_read' => true, 'updated_at' => now()]);
 
         return response()->json(['success' => true]);
-    }}
+    }
+
+    // View approved document (Employee only)
+    public function viewApprovedDocument(Request $request, $requestId)
+    {
+        if ($request->session()->get('role') !== 'employee') {
+            return redirect('/login');
+        }
+
+        $employeeId = $request->session()->get('user_id');
+        $employee = DB::table('employees')->where('id', $employeeId)->first();
+
+        if (!$employee) {
+            return redirect('/login');
+        }
+
+        $employeeData = [
+            'id' => $employee->id,
+            'first_name' => $employee->first_name,
+            'last_name' => $employee->last_name,
+            'email' => $employee->email,
+            'profile_image' => $employee->profile_image,
+        ];
+
+        // Get unread notifications count
+        $unreadCount = DB::table('notifications')
+            ->where('recipient_role', 'employee')
+            ->where('recipient_id', $employeeId)
+            ->where('is_read', false)
+            ->count();
+
+        // Try to find in procurement_requests first
+        $procurementRequest = DB::table('procurement_requests')
+            ->where('id', $requestId)
+            ->where('employee_id', $employeeId)
+            ->first();
+
+        if ($procurementRequest) {
+            $requestData = [
+                'id' => $procurementRequest->id,
+                'title' => $procurementRequest->title ?? 'Purchase Request',
+                'form_type' => 'PR',
+                'type' => 'procurement',
+                'department' => $procurementRequest->department,
+                'status' => $procurementRequest->status,
+                'pr_number' => $procurementRequest->pr_number,
+                'request_date' => $procurementRequest->request_date,
+                'purpose' => $procurementRequest->purpose,
+                'form_data' => $procurementRequest->form_data,
+                'submitted_at' => $procurementRequest->submitted_at,
+                'approved_at' => $procurementRequest->approved_at,
+                'completed_at' => $procurementRequest->completed_at,
+            ];
+
+            return Inertia::render('Employee/ViewApprovedDocument', [
+                'employee' => $employeeData,
+                'unreadNotifications' => $unreadCount,
+                'request' => $requestData,
+            ]);
+        }
+
+        // If not found, try general requests table
+        $generalRequest = DB::table('requests')
+            ->where('id', $requestId)
+            ->where('employee_id', $employeeId)
+            ->first();
+
+        if ($generalRequest) {
+            $requestData = [
+                'id' => $generalRequest->id,
+                'title' => $generalRequest->title,
+                'form_type' => $generalRequest->form_type,
+                'type' => 'general',
+                'department' => $generalRequest->department ?? 'N/A',
+                'status' => $generalRequest->status,
+                'request_code' => $generalRequest->request_code ?? null,
+                'description' => $generalRequest->description,
+                'form_data' => $generalRequest->form_data ?? '{}',
+                'submitted_at' => $generalRequest->submitted_at,
+                'approved_at' => $generalRequest->approved_at ?? null,
+                'completed_at' => $generalRequest->completed_at,
+                'admin_notes' => $generalRequest->admin_notes,
+            ];
+
+            return Inertia::render('Employee/ViewApprovedDocument', [
+                'employee' => $employeeData,
+                'unreadNotifications' => $unreadCount,
+                'request' => $requestData,
+            ]);
+        }
+
+        // Request not found or doesn't belong to this employee
+        return redirect('/employee_dashboard')->with('error', 'Document not found.');
+    }
+
+    // Generic request form handler for both employees and heads
+    public function requestForm(Request $request)
+    {
+        $role = $request->session()->get('role');
+        $userId = $request->session()->get('user_id');
+        $department = $request->query('department', '');
+
+        if (!$role || !$userId) {
+            return redirect('/login');
+        }
+
+        // Normalize department name
+        $deptMap = [
+            'Human Resources' => 'human-resources',
+            'HR' => 'human-resources',
+            'Procurement' => 'procurement',
+            'Supplies' => 'supplies',
+            'Budget' => 'budget',
+            'Budgeting' => 'budget',
+            'Accounting' => 'accounting',
+        ];
+
+        $normalizedDept = $deptMap[$department] ?? strtolower(str_replace(' ', '-', $department));
+
+        // Route to appropriate form based on department
+        $routes = [
+            'human-resources' => '/employee/human-resources/request',
+            'procurement' => '/employee/procurement/request',
+            'supplies' => '/employee/supplies/request',
+            'budget' => '/employee/budget/request',
+            'accounting' => '/employee/accounting/request',
+        ];
+
+        $route = $routes[$normalizedDept] ?? '/employee_dashboard';
+        return redirect($route);
+    }
+}

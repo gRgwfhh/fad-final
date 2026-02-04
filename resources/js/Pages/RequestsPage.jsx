@@ -4,7 +4,7 @@ import Header from '../Components/Header';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
-export default function RequestsPage({ head, pendingRequests = [], approvedRequests = [], unreadNotifications = 0 }) {
+export default function RequestsPage({ head, pendingRequests = [], approvedRequests = [], rejectedRequests = [], unreadNotifications = 0 }) {
     const [selectedRequest, setSelectedRequest] = useState(null);
     const [modalOpen, setModalOpen] = useState(false);
     const [currentTab, setCurrentTab] = useState('pending');
@@ -14,10 +14,17 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const [successMessage, setSuccessMessage] = useState('');
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
     const [pdfLoading, setPdfLoading] = useState(false);
+    const [budgetDetails, setBudgetDetails] = useState(null);
+    const [budgetApproval, setBudgetApproval] = useState({
+        approved_by_name: '',
+        fund_cluster: 'Regular Agency Fund',
+        notes: '',
+    });
+    const [budgetRejectReason, setBudgetRejectReason] = useState('');
     const documentRef = useRef(null);
     const pdfUrlRef = useRef(null);
 
-    const allRequests = currentTab === 'pending' ? pendingRequests : approvedRequests;
+    const allRequests = currentTab === 'pending' ? pendingRequests : currentTab === 'approved' ? approvedRequests : rejectedRequests;
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
@@ -43,11 +50,25 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const openModal = (request) => {
         setSelectedRequest(request);
         setModalOpen(true);
+        if (isBudgetRequest(request) && head) {
+            setBudgetApproval((prev) => ({
+                ...prev,
+                approved_by_name: `${head.first_name || ''} ${head.last_name || ''}`.trim(),
+                fund_cluster: prev.fund_cluster || 'Regular Agency Fund',
+            }));
+        }
     };
 
     const closeModal = () => {
         setModalOpen(false);
         setSelectedRequest(null);
+        setBudgetDetails(null);
+        setBudgetApproval({
+            approved_by_name: '',
+            fund_cluster: 'Regular Agency Fund',
+            notes: '',
+        });
+        setBudgetRejectReason('');
         if (pdfPreviewUrl) {
             URL.revokeObjectURL(pdfPreviewUrl);
             setPdfPreviewUrl(null);
@@ -112,6 +133,10 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
     const isProcurementRequest = (request) => {
         return request.form_type === 'PR' || request.form_type === 'AOQ' || request.form_type === 'RFQ' || request.title === 'Purchase Request';
+    };
+
+    const isBudgetRequest = (request) => {
+        return request.form_type === 'Budget PCV';
     };
 
     const generatePdfPreview = async () => {
@@ -202,6 +227,25 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     useEffect(() => {
         if (!modalOpen || !selectedRequest) return;
 
+        if (isBudgetRequest(selectedRequest)) {
+            fetch(`/budget/details/${selectedRequest.id}`)
+                .then((res) => res.json())
+                .then((data) => {
+                    setBudgetDetails(data);
+                    if (data?.fund_cluster) {
+                        setBudgetApproval((prev) => ({ ...prev, fund_cluster: data.fund_cluster }));
+                    }
+                    if (head) {
+                        setBudgetApproval((prev) => ({
+                            ...prev,
+                            approved_by_name: `${head.first_name || ''} ${head.last_name || ''}`.trim(),
+                        }));
+                    }
+                })
+                .catch(() => setBudgetDetails(null));
+            return;
+        }
+
         const formData = parseFormData(selectedRequest.form_data);
         if (!formData) return;
 
@@ -225,17 +269,37 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         
         setActionLoading(true);
         try {
-            // Determine if this is a procurement request
             const isProcurement = isProcurementRequest(selectedRequest);
-            const endpoint = isProcurement ? '/procurement/approve' : '/request/approve';
+            const isBudget = isBudgetRequest(selectedRequest);
+            const endpoint = isBudget ? '/budget/approve' : (isProcurement ? '/procurement/approve' : '/request/approve');
+
+            const fallbackHeadName = head ? `${head.first_name || ''} ${head.last_name || ''}`.trim() : '';
+            const approvedName = budgetApproval.approved_by_name || fallbackHeadName;
+            const fundCluster = budgetApproval.fund_cluster || 'Regular Agency Fund';
+
+            const payload = isBudget
+                ? {
+                    request_id: selectedRequest.id,
+                    approved_by_name: approvedName,
+                    fund_cluster: fundCluster,
+                    notes: budgetApproval.notes,
+                }
+                : { request_id: selectedRequest.id };
+
+            if (isBudget && (!approvedName || !fundCluster)) {
+                setSuccessMessage('Please fill in Approved By name and Fund Cluster.');
+                setActionLoading(false);
+                return;
+            }
             
             const response = await fetch(endpoint, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
+                    'Accept': 'application/json',
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
                 },
-                body: JSON.stringify({ request_id: selectedRequest.id }),
+                body: JSON.stringify(payload),
             });
 
             let data = null;
@@ -248,7 +312,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
             console.log('Approval Response:', { status: response.status, data });
 
-            if (response.ok && data?.success) {
+            if (response.ok && (data?.success || data === null)) {
                 setSuccessMessage('Request approved successfully.');
                 setActionLoading(false);
                 closeModal();
@@ -273,22 +337,27 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         
         setActionLoading(true);
         try {
-            // Determine if this is a procurement request
             const isProcurement = isProcurementRequest(selectedRequest);
-            const endpoint = isProcurement ? '/procurement/reject' : '/request/reject';
+            const isBudget = isBudgetRequest(selectedRequest);
+            const endpoint = isBudget ? '/budget/reject' : (isProcurement ? '/procurement/reject' : '/request/reject');
+
+            const payload = isBudget
+                ? { request_id: selectedRequest.id, reason: budgetRejectReason || 'Declined' }
+                : { request_id: selectedRequest.id };
             
             const response = await fetch(endpoint, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
+                    'Accept': 'application/json',
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
                 },
-                body: JSON.stringify({ request_id: selectedRequest.id }),
+                body: JSON.stringify(payload),
             });
 
             const data = await response.json();
             
-            if (data.success) {
+            if (response.ok && (data?.success || data === null)) {
                 setSuccessMessage('Request declined successfully.');
                 setActionLoading(false);
                 closeModal();
@@ -380,6 +449,16 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                 >
                                     Approved ({approvedRequests.length})
                                 </button>
+                                <button
+                                    onClick={() => { setCurrentTab('rejected'); setCurrentPage(1); }}
+                                    className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all ${
+                                        currentTab === 'rejected'
+                                            ? 'bg-[#091538] text-white'
+                                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                    }`}
+                                >
+                                    Rejected ({rejectedRequests.length})
+                                </button>
                             </div>
 
                             {/* Table Headers */}
@@ -404,7 +483,11 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                             <div className="text-gray-700">{row.department}</div>
                                             <div className="text-gray-700">{formatDate(row.submitted_at)}</div>
                                             <div className="text-gray-700 font-semibold">
-                                                {isProcurementRequest(row) ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : 'N/A')) : (row.request_code || (row.status === 'approved' ? 'Pending Code' : 'N/A'))}
+                                                {isProcurementRequest(row)
+                                                    ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : 'N/A'))
+                                                    : (row.form_type === 'Budget PCV'
+                                                        ? (row.status === 'approved' ? (row.pcv_no || 'Pending Code') : 'N/A')
+                                                        : (row.request_code || (row.status === 'approved' ? 'Pending Code' : 'N/A')))}
                                             </div>
                                             <div>
                                                 <button 
@@ -491,8 +574,158 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                             {/* Modal Body */}
                             {selectedRequest && (
                                 <div className="p-8">
-                                    {/* Check if this is a Procurement Request */}
-                                    {isProcurementRequest(selectedRequest) ? (
+                                    {/* Check if this is a Budget PCV */}
+                                    {isBudgetRequest(selectedRequest) ? (
+                                        <div className="space-y-6">
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Request ID</label>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">#{selectedRequest.id}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Status</label>
+                                                    <p className={`text-lg font-bold mt-2 px-4 py-2 rounded-full inline-block ${
+                                                        selectedRequest.status === 'submitted' ? 'bg-yellow-100 text-yellow-800' :
+                                                        selectedRequest.status === 'approved' ? 'bg-green-100 text-green-800' :
+                                                        'bg-red-100 text-red-800'
+                                                    }`}>
+                                                        {selectedRequest.status.charAt(0).toUpperCase() + selectedRequest.status.slice(1)}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee</label>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Date Submitted</label>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">{formatDate(selectedRequest.submitted_at)}</p>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Department</label>
+                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.department || 'Budget'}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Payee/Office</label>
+                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.payee_office || ''}</p>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Address</label>
+                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.address || ''}</p>
+                                                </div>
+                                                <div></div>
+                                            </div>
+
+                                            <div>
+                                                <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Particulars</label>
+                                                <div className="mt-2 space-y-2">
+                                                    {(budgetDetails?.particulars || []).map((item, idx) => (
+                                                        <div key={`part-${idx}`} className="text-sm text-gray-700">
+                                                            {item}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            <div>
+                                                <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Amounts</label>
+                                                <div className="mt-2 space-y-2">
+                                                    {(budgetDetails?.amounts || []).map((amt, idx) => (
+                                                        <div key={`amt-${idx}`} className="text-sm text-gray-700">
+                                                            {amt}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            {selectedRequest.status === 'submitted' && (
+                                                <div className="space-y-4 border-t border-gray-200 pt-4">
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Approved By Name</label>
+                                                        <input
+                                                            type="text"
+                                                            value={budgetApproval.approved_by_name}
+                                                            onChange={(e) => setBudgetApproval(prev => ({ ...prev, approved_by_name: e.target.value }))}
+                                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Fund Cluster</label>
+                                                        <select
+                                                            value={budgetApproval.fund_cluster}
+                                                            onChange={(e) => setBudgetApproval(prev => ({ ...prev, fund_cluster: e.target.value }))}
+                                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                        >
+                                                            <option value="Regular Agency Fund">Regular Agency Fund</option>
+                                                        </select>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Notes</label>
+                                                        <textarea
+                                                            value={budgetApproval.notes}
+                                                            onChange={(e) => setBudgetApproval(prev => ({ ...prev, notes: e.target.value }))}
+                                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                            rows={3}
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason</label>
+                                                        <textarea
+                                                            value={budgetRejectReason}
+                                                            onChange={(e) => setBudgetRejectReason(e.target.value)}
+                                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                            rows={2}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {selectedRequest.status === 'submitted' && (
+                                                <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                    <button
+                                                        onClick={closeModal}
+                                                        className="flex-1 bg-gray-500 text-white font-black py-3 rounded-lg hover:bg-gray-600 transition-all uppercase tracking-widest"
+                                                        disabled={actionLoading}
+                                                    >
+                                                        Cancel
+                                                    </button>
+                                                    <button
+                                                        onClick={handleReject}
+                                                        className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                        disabled={actionLoading}
+                                                    >
+                                                        {actionLoading ? 'Processing...' : 'Decline'}
+                                                    </button>
+                                                    <button
+                                                        onClick={handleApprove}
+                                                        className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                        disabled={actionLoading}
+                                                    >
+                                                        {actionLoading ? 'Processing...' : 'Approve'}
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            {selectedRequest.status !== 'submitted' && (
+                                                <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                    <button
+                                                        onClick={closeModal}
+                                                        className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                    >
+                                                        Close
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : isProcurementRequest(selectedRequest) ? (
                                         // Procurement Request Display
                                         (() => {
                                             const procurementData = getProcurementFormData(selectedRequest);
@@ -607,7 +840,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                             </button>
                                                         </div>
                                                     )}
-                                                    {selectedRequest.status !== 'pending' && (
+                                                    {selectedRequest.status === 'approved' && (
                                                         <div className="flex flex-col gap-4 pt-6 border-t border-gray-200">
                                                             <div className="flex gap-4">
                                                                 <button 
@@ -652,6 +885,19 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                             {!pdfPreviewUrl && (
                                                                 <p className="text-xs text-gray-500">Generate the PDF preview first to enable download/print.</p>
                                                             )}
+                                                        </div>
+                                                    )}
+                                                    {selectedRequest.status === 'rejected' && (
+                                                        <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                            <button 
+                                                                onClick={closeModal}
+                                                                className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                            >
+                                                                Close
+                                                            </button>
+                                                            <div className="flex-1 bg-red-100 text-red-800 font-black py-3 rounded-lg uppercase tracking-widest flex items-center justify-center">
+                                                                Rejected - No Actions Available
+                                                            </div>
                                                         </div>
                                                     )}
                                                 </div>
@@ -892,7 +1138,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </button>
                                             </div>
                                         )}
-                                        {selectedRequest.status !== 'pending' && (
+                                        {selectedRequest.status === 'approved' && (
                                             <div className="flex flex-col gap-4 pt-6 border-t border-gray-200">
                                                 <div className="flex gap-4">
                                                     <button 
@@ -937,6 +1183,19 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 {!pdfPreviewUrl && (
                                                     <p className="text-xs text-gray-500">Generate the PDF preview first to enable download/print.</p>
                                                 )}
+                                            </div>
+                                        )}
+                                        {selectedRequest.status === 'rejected' && (
+                                            <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                <button 
+                                                    onClick={closeModal}
+                                                    className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                >
+                                                    Close
+                                                </button>
+                                                <div className="flex-1 bg-red-100 text-red-800 font-black py-3 rounded-lg uppercase tracking-widest flex items-center justify-center">
+                                                    Rejected - No Actions Available
+                                                </div>
                                             </div>
                                         )}
                                     </div>

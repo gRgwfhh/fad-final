@@ -38,8 +38,14 @@ Route::get('/head/requests', [CustomAuthController::class, 'requestsPage'])->nam
 
 Route::get('/employee_dashboard', [CustomAuthController::class, 'employeeDashboard'])->name('employee.dashboard');
 
+Route::get('/request', [CustomAuthController::class, 'requestForm'])->name('request.form');
+
 Route::get('/employee/human-resources/request', [CustomAuthController::class, 'employeeHumanResourcesRequest'])->name('employee.hr.request');
 Route::get('/employee/procurement/request', [CustomAuthController::class, 'employeeProcurementRequest'])->name('employee.procurement.request');
+Route::get('/employee/supplies/request', [CustomAuthController::class, 'employeeSuppliesRequest'])->name('employee.supplies.request');
+Route::get('/employee/budget/request', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request');
+Route::get('/employee/budget/request/{requestId?}', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request');
+Route::get('/employee/accounting/request', [CustomAuthController::class, 'employeeAccountingRequest'])->name('employee.accounting.request');
 
 Route::post('/employee/profile/update', [CustomAuthController::class, 'updateEmployeeProfile'])->name('employee.profile.update');
 
@@ -54,6 +60,9 @@ Route::post('/logout', [CustomAuthController::class, 'logout'])->name('custom.lo
 Route::get('/notifications', [CustomAuthController::class, 'getNotifications'])->name('notifications.get');
 Route::post('/notifications/read', [CustomAuthController::class, 'markNotificationRead'])->name('notifications.read');
 Route::post('/notifications/read-all', [CustomAuthController::class, 'markAllNotificationsRead'])->name('notifications.read-all');
+
+// Employee view approved document
+Route::get('/employee/document/{requestId}', [CustomAuthController::class, 'viewApprovedDocument'])->name('employee.view.document');
 
 // Custom forgot password (heads -> employees)
 Route::get('/forgot-password-custom', function () {
@@ -84,6 +93,23 @@ Route::post('/request/submit', [App\Http\Controllers\RequestController::class, '
 Route::post('/procurement/submit', [App\Http\Controllers\ProcurementController::class, 'submitRequest'])->name('procurement.submit');
 Route::post('/procurement/approve', [App\Http\Controllers\ProcurementController::class, 'approveRequest'])->name('procurement.approve');
 Route::post('/procurement/reject', [App\Http\Controllers\ProcurementController::class, 'rejectRequest'])->name('procurement.reject');
+
+// Supplies routes
+Route::post('/supplies/submit', [App\Http\Controllers\SuppliesController::class, 'submitRequest'])->name('supplies.submit');
+Route::post('/supplies/approve', [App\Http\Controllers\SuppliesController::class, 'approveRequest'])->name('supplies.approve');
+Route::post('/supplies/reject', [App\Http\Controllers\SuppliesController::class, 'rejectRequest'])->name('supplies.reject');
+
+// Budget routes
+Route::post('/budget/submit', [App\Http\Controllers\BudgetController::class, 'submitRequest'])->name('budget.submit');
+Route::post('/budget/approve', [App\Http\Controllers\BudgetController::class, 'approveRequest'])->name('budget.approve');
+Route::post('/budget/reject', [App\Http\Controllers\BudgetController::class, 'rejectRequest'])->name('budget.reject');
+Route::post('/budget/liquidation', [App\Http\Controllers\BudgetController::class, 'updateLiquidation'])->name('budget.liquidation');
+Route::get('/budget/details/{id}', [App\Http\Controllers\BudgetController::class, 'getRequestDetails'])->name('budget.details');
+
+// Accounting routes
+Route::post('/accounting/submit', [App\Http\Controllers\AccountingController::class, 'submitRequest'])->name('accounting.submit');
+Route::post('/accounting/approve', [App\Http\Controllers\AccountingController::class, 'approveRequest'])->name('accounting.approve');
+Route::post('/accounting/reject', [App\Http\Controllers\AccountingController::class, 'rejectRequest'])->name('accounting.reject');
 
 // Dashboard - Protected by 'auth' middleware
 Route::get('/dashboard', function () {

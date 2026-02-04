@@ -2,9 +2,48 @@ import React, { useState, useEffect } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import Header from '../Components/Header';
 
+// Department mapping
+const departmentMap = {
+    'Human Resources': ['HR', 'Human Resources'],
+    'Budgeting': ['Budget', 'Budgeting'],
+    'Accounting': ['Accounting'],
+    'Reports': ['Reports'],
+    'Procurement': ['Procurement'],
+    'Supplies': ['Supplies'],
+};
+
 export default function HeadDashboard({ head, categories = [], status, unreadNotifications = 0, pendingCounts = {} }) {
     const [sideMenuOpen, setSideMenuOpen] = useState(false);
     const toggleSideMenu = () => setSideMenuOpen(v => !v);
+
+    // Check if head can access this department
+    const canAccessDepartment = (category) => {
+        const headDept = head.department.toLowerCase();
+        const categoryKey = category.toLowerCase();
+        
+        // Map common variations
+        const deptMappings = {
+            'human resources': ['hr', 'human resources'],
+            'budgeting': ['budget', 'budgeting'],
+            'accounting': ['accounting'],
+            'reports': ['reports'],
+            'procurement': ['procurement'],
+            'supplies': ['supplies'],
+        };
+
+        const allowedDepts = deptMappings[categoryKey] || [categoryKey];
+        return allowedDepts.some(dept => headDept.includes(dept));
+    };
+
+    const handleCategoryClick = (category) => {
+        if (canAccessDepartment(category)) {
+            // If it's their department, go to requests page to review
+            window.location.href = '/head/requests';
+        } else {
+            // If it's not their department, go to request form (like an employee would)
+            window.location.href = `/request?department=${encodeURIComponent(category)}`;
+        }
+    };
 
     useEffect(() => {
         const handleEscKey = (e) => {
@@ -52,22 +91,27 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
                 {/* Main Dashboard Grid */}
                 <main className="w-full px-8 py-16 flex items-center justify-center min-h-[calc(100vh-80px)]" style={{ fontFamily: "'Montserrat', sans-serif" }}>
                     <div className={`grid grid-cols-2 gap-x-24 gap-y-24 w-full max-w-7xl transition-transform duration-400 ${sideMenuOpen ? 'translate-x-24' : ''}`}>
-                        {categories.map((category, i) => (
-                            <div
-                                key={i}
-                                className="flex flex-col items-end"
-                                onClick={() => {
-                                    window.location.href = '/head/requests';
-                                }}
-                            >
-                                <div className="w-full h-32 bg-white rounded-3xl shadow-2xl flex items-center justify-center hover:shadow-3xl cursor-pointer transition-shadow">
-                                    <span className="text-[#091538] text-3xl tracking-widest text-center px-8 uppercase" style={{ fontWeight: '900', fontStyle: 'italic', fontFamily: "'Montserrat', sans-serif", WebkitTextStroke: '1.5px #091538', textShadow: '0 0 2px #091538', letterSpacing: '0.18em' }}>{category}</span>
+                        {categories.map((category, i) => {
+                            const hasAccess = canAccessDepartment(category);
+                            return (
+                                <div
+                                    key={i}
+                                    className="flex flex-col items-end"
+                                    onClick={() => handleCategoryClick(category)}
+                                >
+                                <div className={`w-full h-32 bg-white rounded-3xl shadow-2xl flex items-center justify-center transition-all ${
+                                        hasAccess 
+                                            ? 'hover:shadow-3xl cursor-pointer opacity-100' 
+                                            : 'hover:shadow-3xl cursor-pointer opacity-100'
+                                    }`}>
+                                        <span className="text-[#091538] text-3xl tracking-widest text-center px-8 uppercase" style={{ fontWeight: '900', fontStyle: 'italic', fontFamily: "'Montserrat', sans-serif", WebkitTextStroke: '1.5px #091538', textShadow: '0 0 2px #091538', letterSpacing: '0.18em' }}>{category}</span>
+                                    </div>
+                                    <div className="px-6 py-1 rounded-b text-xs text-white uppercase tracking-widest mr-8 bg-gray-400" style={{ fontWeight: '900', fontStyle: 'italic', WebkitTextStroke: '0.3px #333', letterSpacing: '0.2em' }}>
+                                        {hasAccess ? `Requests: ${pendingCounts[category] ?? 0}` : 'Submit Request'}
+                                    </div>
                                 </div>
-                                <div className="bg-gray-400 px-6 py-1 rounded-b text-xs text-white uppercase tracking-widest mr-8" style={{ fontWeight: '900', fontStyle: 'italic', WebkitTextStroke: '0.3px #333', letterSpacing: '0.2em' }}>
-                                    Requests: {pendingCounts[category] ?? 0}
-                                </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 </main>
             </div>

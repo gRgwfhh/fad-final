@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, useForm } from '@inertiajs/react';
 import Header from '../../Components/Header';
 import * as XLSX from 'xlsx';
 import { Document, Packer, Paragraph, HeadingLevel } from 'docx';
@@ -18,11 +18,17 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
     const [eSignatureFile, setESignatureFile] = useState(null);
     const [eSignaturePreview, setESignaturePreview] = useState(employee?.e_signature || null);
+    const [signaturePosition, setSignaturePosition] = useState({ x: 0, y: 0 });
+    const [signatureSize, setSignatureSize] = useState({ width: 100, height: 50 });
+    const [isDraggingSignature, setIsDraggingSignature] = useState(false);
+    const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+    const [isResizing, setIsResizing] = useState(false);
+    const signatureContainerRef = useRef(null);
     const [successMessage, setSuccessMessage] = useState('');
     const [exportFormat, setExportFormat] = useState('word');
     const [importFormat, setImportFormat] = useState('word');
     const [formData, setFormData] = useState({
-        date: '',
+        date: new Date().toISOString().split('T')[0],
         documents: {
             serviceRecord: false,
             certificateOfEmployment: false,
@@ -314,10 +320,88 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             const reader = new FileReader();
             reader.onloadend = () => {
                 setESignaturePreview(reader.result);
+                setSignaturePosition({ x: 0, y: 0 });
+                setSignatureSize({ width: 100, height: 50 });
             };
             reader.readAsDataURL(file);
         }
     };
+
+    // Signature drag handlers
+    const handleSignatureMouseDown = (e) => {
+        if (e.button === 0 && !isResizing) {
+            setIsDraggingSignature(true);
+            setDragStart({
+                x: e.clientX - signaturePosition.x,
+                y: e.clientY - signaturePosition.y,
+            });
+        }
+    };
+
+    const handleMouseMove = (e) => {
+        if (isDraggingSignature && signatureContainerRef.current) {
+            const rect = signatureContainerRef.current.getBoundingClientRect();
+            let newX = e.clientX - dragStart.x - rect.left;
+            let newY = e.clientY - dragStart.y - rect.top;
+
+            // Keep signature within bounds
+            newX = Math.max(0, Math.min(newX, rect.width - signatureSize.width));
+            newY = Math.max(0, Math.min(newY, rect.height - signatureSize.height));
+
+            setSignaturePosition({ x: newX, y: newY });
+        }
+    };
+
+    const handleMouseUp = () => {
+        setIsDraggingSignature(false);
+    };
+
+    // Resize handlers
+    const handleResizeStart = (e) => {
+        e.stopPropagation();
+        setIsResizing(true);
+        setDragStart({ x: e.clientX, y: e.clientY });
+    };
+
+    const handleResizeMove = (e) => {
+        if (isResizing) {
+            const deltaX = e.clientX - dragStart.x;
+            const deltaY = e.clientY - dragStart.y;
+
+            const newWidth = Math.max(50, signatureSize.width + deltaX);
+            const newHeight = Math.max(30, signatureSize.height + deltaY);
+
+            setSignatureSize({ width: newWidth, height: newHeight });
+            setDragStart({ x: e.clientX, y: e.clientY });
+        }
+    };
+
+    const handleResizeEnd = () => {
+        setIsResizing(false);
+    };
+
+    // Add event listeners for dragging and resizing
+    useEffect(() => {
+        if (isDraggingSignature) {
+            document.addEventListener('mousemove', handleMouseMove);
+            document.addEventListener('mouseup', handleMouseUp);
+            return () => {
+                document.removeEventListener('mousemove', handleMouseMove);
+                document.removeEventListener('mouseup', handleMouseUp);
+            };
+        }
+    }, [isDraggingSignature, signaturePosition, signatureSize, dragStart]);
+
+    useEffect(() => {
+        if (isResizing) {
+            document.addEventListener('mousemove', handleResizeMove);
+            document.addEventListener('mouseup', handleResizeEnd);
+            return () => {
+                document.removeEventListener('mousemove', handleResizeMove);
+                document.removeEventListener('mouseup', handleResizeEnd);
+            };
+        }
+    }, [isResizing, signatureSize, dragStart]);
 
     // Auto-hide success message after 3 seconds
     useEffect(() => {
@@ -392,6 +476,16 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                     unreadNotifications={unreadNotifications}
                 />
 
+                {/* Back Arrow Button */}
+                <button
+                    onClick={() => window.history.back()}
+                    className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                    </svg>
+                </button>
+
                 {/* Success Toast Notification */}
                 {successMessage && (
                     <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-500 text-white px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000] animate-pulse">
@@ -440,45 +534,39 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                 )}
 
                 {/* Back Arrow Button */}
-                <Link
-                    href="/employee_dashboard"
+                <button
+                    onClick={() => window.history.back()}
                     className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
-                    aria-label="Back to Employee Dashboard"
+                    aria-label="Back to previous page"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
                     </svg>
-                </Link>
+                </button>
 
                 <main className="max-w-7xl mx-auto mt-8 px-10 py-12">
                     <form onSubmit={handleSubmit}>
-                        <section ref={formRef} className="bg-white rounded-[20px] shadow-2xl p-10">
-                            <div className="space-y-6">
-                                <div className="text-center">
-                                    <p className="text-sm font-semibold text-[#091538]">DMW-HRMO-PERSONNEL-A-RQST-25-01-000_</p>
-                                    <h2 className="text-lg font-black text-[#091538] tracking-wide">DOCUMENT REQUEST FORM</h2>
+                        <div ref={formRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-8">
+                            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                                <div>
+                                    <h2 className="text-2xl font-black text-[#091538]">Human Resources Request</h2>
+                                    <p className="text-sm text-gray-500">Document Request Form</p>
                                 </div>
-
-                                <div className="flex items-center justify-between text-sm">
-                                    <span className="font-semibold text-[#091538]">Date</span>
+                                <div className="flex items-center gap-3">
+                                    <label className="text-sm font-semibold text-gray-700">Date</label>
                                     <input
                                         type="date"
                                         value={formData.date}
                                         onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                                        className="border border-gray-300 rounded-md px-3 py-2 text-sm w-48"
+                                        className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
                                     />
                                 </div>
+                            </div>
 
-                                <div className="text-sm text-[#091538]">
-                                    <p className="font-semibold">Human Resource Management Office</p>
-                                    <p>Finance and Administrative Division</p>
-                                    <p>Department of Migrant Workers</p>
-                                    <p>Regional Office 10</p>
-                                </div>
-
-                                <div className="text-sm">
-                                    <p className="font-semibold text-[#091538] mb-3">May I request for issuance of:</p>
-                                    <div className="grid grid-cols-1 gap-3">
+                            <div className="grid md:grid-cols-2 gap-6">
+                                <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
+                                    <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Requested Documents</h3>
+                                    <div className="space-y-2 text-sm text-gray-700">
                                         {[
                                             { key: 'serviceRecord', label: 'Service Record' },
                                             { key: 'certificateOfEmployment', label: 'Certificate of Employment' },
@@ -486,7 +574,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                                             { key: 'certificateOfLeaveCredits', label: 'Certificate of Leave Credits' },
                                             { key: 'clearanceCertificate', label: 'Duly Accomplished Office Clearance Certificate Form' },
                                         ].map((item) => (
-                                            <label key={item.key} className="flex items-center gap-3">
+                                            <label key={item.key} className="flex items-center gap-2">
                                                 <input
                                                     type="checkbox"
                                                     checked={formData.documents[item.key]}
@@ -499,10 +587,9 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                                                 <span>{item.label}</span>
                                             </label>
                                         ))}
-                                        <label className="flex items-center gap-3">
-                                            <input type="checkbox" className="h-4 w-4" />
-                                            <span>Others (please specify):</span>
-                                        </label>
+                                    </div>
+                                    <div className="mt-3">
+                                        <label className="text-sm text-gray-700">Others (please specify)</label>
                                         <input
                                             type="text"
                                             value={formData.documents.othersSpecify}
@@ -510,29 +597,19 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                                                 ...formData,
                                                 documents: { ...formData.documents, othersSpecify: e.target.value }
                                             })}
-                                            className="border border-gray-300 rounded-md px-3 py-2 text-sm"
+                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
                                         />
                                     </div>
                                 </div>
 
-                                <div className="text-sm">
-                                    <label className="font-semibold text-[#091538]">Purpose:</label>
-                                    <textarea
-                                        value={formData.purpose}
-                                        onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
-                                        className="mt-2 w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
-                                        rows="3"
-                                    />
-                                </div>
-
-                                <div className="text-sm">
-                                    <p className="font-semibold text-[#091538] mb-3">Additional Information (if requested):</p>
-                                    <div className="grid grid-cols-1 gap-3">
+                                <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
+                                    <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Additional Information</h3>
+                                    <div className="space-y-2 text-sm text-gray-700">
                                         {[
                                             { key: 'salaryCost', label: 'Salary/Cost of Service' },
                                             { key: 'serviceGaps', label: 'Service/Contract Gaps (if any)' },
                                         ].map((item) => (
-                                            <label key={item.key} className="flex items-center gap-3">
+                                            <label key={item.key} className="flex items-center gap-2">
                                                 <input
                                                     type="checkbox"
                                                     checked={formData.additionalInfo[item.key]}
@@ -545,10 +622,9 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                                                 <span>{item.label}</span>
                                             </label>
                                         ))}
-                                        <label className="flex items-center gap-3">
-                                            <input type="checkbox" className="h-4 w-4" />
-                                            <span>Others (please specify):</span>
-                                        </label>
+                                    </div>
+                                    <div className="mt-3">
+                                        <label className="text-sm text-gray-700">Others (please specify)</label>
                                         <input
                                             type="text"
                                             value={formData.additionalInfo.othersSpecify}
@@ -556,202 +632,158 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                                                 ...formData,
                                                 additionalInfo: { ...formData.additionalInfo, othersSpecify: e.target.value }
                                             })}
-                                            className="border border-gray-300 rounded-md px-3 py-2 text-sm"
+                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
                                         />
                                     </div>
                                 </div>
+                            </div>
 
-                                <div className="grid grid-cols-1 gap-4 text-sm">
-                                    <div>
-                                        <label className="font-semibold text-[#091538]">Office</label>
-                                        <input
-                                            type="text"
-                                            value={formData.office}
-                                            onChange={(e) => setFormData({ ...formData, office: e.target.value })}
-                                            className="mt-2 w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="font-semibold text-[#091538]">Signature over Printed Name</label>
-                                        <input
-                                            type="text"
-                                            value={formData.signatureName}
-                                            readOnly
-                                            className="mt-2 w-full border border-gray-300 rounded-md px-3 py-2 text-sm bg-gray-50 cursor-not-allowed"
-                                        />
-                                        {/* Display signature image in the form for PDF capture */}
-                                        {eSignaturePreview && (
-                                            <div className="mt-2 flex justify-start">
+                            <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
+                                <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Purpose</h3>
+                                <textarea
+                                    value={formData.purpose}
+                                    onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
+                                    className="w-full border border-gray-300 rounded-lg p-3 text-sm min-h-[120px] focus:outline-none focus:border-[#091538]"
+                                />
+                            </div>
+
+                            <div className="grid md:grid-cols-2 gap-6">
+                                <div>
+                                    <label className="text-sm font-semibold text-gray-700">Office</label>
+                                    <input
+                                        type="text"
+                                        value={formData.office}
+                                        onChange={(e) => setFormData({ ...formData, office: e.target.value })}
+                                        className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-sm font-semibold text-gray-700">Contact No.</label>
+                                    <input
+                                        type="text"
+                                        value={formData.contactNo}
+                                        readOnly
+                                        className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid md:grid-cols-2 gap-6">
+                                <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
+                                    <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Signature</h3>
+                                    <div 
+                                        ref={signatureContainerRef}
+                                        className="border border-dashed border-gray-300 rounded-lg p-4 min-h-[200px] bg-white flex items-center justify-center relative overflow-hidden select-none"
+                                        onMouseMove={handleMouseMove}
+                                        onMouseUp={handleMouseUp}
+                                    >
+                                        {eSignaturePreview ? (
+                                            <div
+                                                className="absolute bg-white border border-gray-400 rounded cursor-move hover:border-blue-500 transition-colors"
+                                                style={{
+                                                    left: `${signaturePosition.x}px`,
+                                                    top: `${signaturePosition.y}px`,
+                                                    width: `${signatureSize.width}px`,
+                                                    height: `${signatureSize.height}px`,
+                                                    cursor: isDraggingSignature ? 'grabbing' : 'grab',
+                                                }}
+                                                onMouseDown={handleSignatureMouseDown}
+                                            >
                                                 <img
                                                     src={eSignaturePreview.startsWith('/') ? eSignaturePreview : eSignaturePreview}
                                                     alt="Signature"
-                                                    className="h-12 border border-gray-300 rounded"
+                                                    className="w-full h-full object-contain pointer-events-none"
+                                                    draggable="false"
+                                                />
+                                                {/* Resize handle */}
+                                                <div
+                                                    className="absolute bottom-0 right-0 w-4 h-4 bg-blue-500 cursor-se-resize rounded-tr hover:bg-blue-700"
+                                                    onMouseDown={handleResizeStart}
+                                                    title="Drag to resize"
                                                 />
                                             </div>
+                                        ) : (
+                                            <span className="text-sm text-gray-500">No signature uploaded - Upload and then drag/resize</span>
                                         )}
-                                        <div className="mt-3">
-                                            <label className="block text-sm font-medium text-[#091538] mb-2">Upload E-Signature</label>
-                                            <div className="flex items-center gap-4">
-                                                <input
-                                                    type="file"
-                                                    accept="image/*"
-                                                    onChange={handleESignatureUpload}
-                                                    className="text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-                                                />
-                                                {eSignaturePreview && (
-                                                    <img
-                                                        src={eSignaturePreview.startsWith('/') ? eSignaturePreview : eSignaturePreview}
-                                                        alt="E-Signature Preview"
-                                                        className="h-16 border border-gray-300 rounded"
-                                                    />
-                                                )}
-                                            </div>
-                                        </div>
                                     </div>
-                                    <div>
-                                        <label className="font-semibold text-[#091538]">Contact no.</label>
+                                    <div className="mt-3 p-3 bg-blue-50 rounded text-xs text-blue-700 border border-blue-200">
+                                        <p>💡 <strong>How to use:</strong></p>
+                                        <p>1. Upload your signature image</p>
+                                        <p>2. Drag to move it around</p>
+                                        <p>3. Use the blue handle (bottom-right) to resize</p>
+                                    </div>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        onChange={handleESignatureUpload}
+                                        className="mt-3 text-sm"
+                                    />
+                                    <input
+                                        type="text"
+                                        value={formData.signatureName}
+                                        readOnly
+                                        className="mt-3 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
+                                    />
+                                </div>
+
+                                <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
+                                    <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Validation Details</h3>
+                                    <div className="grid grid-cols-1 gap-3">
                                         <input
                                             type="text"
-                                            value={formData.contactNo}
+                                            value={formData.firstName}
                                             readOnly
-                                            className="mt-2 w-full border border-gray-300 rounded-md px-3 py-2 text-sm bg-gray-50 cursor-not-allowed"
+                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
+                                            placeholder="First Name"
                                         />
-                                    </div>
-                                </div>
-
-                                <div className="border-t border-gray-200 pt-6 text-sm">
-                                    <p className="font-semibold text-[#091538] text-center mb-4">PLEASE FILL-OUT COMPLETELY FOR VALIDATION PURPOSES.</p>
-                                    <div className="grid grid-cols-1 gap-4">
-                                        <div className="grid grid-cols-3 gap-4">
-                                            <div>
-                                                <label className="block text-xs font-medium text-gray-700 mb-1">First Name</label>
-                                                <input
-                                                    type="text"
-                                                    value={formData.firstName}
-                                                    readOnly
-                                                    className="border border-gray-300 rounded-md px-3 py-2 text-sm w-full bg-gray-50 cursor-not-allowed"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-xs font-medium text-gray-700 mb-1">Middle Name</label>
-                                                <input
-                                                    type="text"
-                                                    value={formData.middleName}
-                                                    readOnly
-                                                    className="border border-gray-300 rounded-md px-3 py-2 text-sm w-full bg-gray-50 cursor-not-allowed"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-xs font-medium text-gray-700 mb-1">Family Name</label>
-                                                <input
-                                                    type="text"
-                                                    value={formData.familyName}
-                                                    readOnly
-                                                    className="border border-gray-300 rounded-md px-3 py-2 text-sm w-full bg-gray-50 cursor-not-allowed"
-                                                />
-                                            </div>
-                                        </div>
-                                        <div className="grid grid-cols-2 gap-4">
-                                            <div>
-                                                <label className="block text-xs font-medium text-gray-700 mb-1">Date of Birth</label>
-                                                <input
-                                                    type="date"
-                                                    value={formData.dateOfBirth}
-                                                    readOnly
-                                                    className="border border-gray-300 rounded-md px-3 py-2 text-sm w-full bg-gray-50 cursor-not-allowed"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-xs font-medium text-gray-700 mb-1">Place of Birth</label>
-                                                <input
-                                                    type="text"
-                                                    value={formData.placeOfBirth}
-                                                    readOnly
-                                                    className="border border-gray-300 rounded-md px-3 py-2 text-sm w-full bg-gray-50 cursor-not-allowed"
-                                                />
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <label className="block text-xs font-medium text-gray-700 mb-1">Email Address</label>
-                                            <input
-                                                type="email"
-                                                value={formData.emailAddress}
-                                                readOnly
-                                                className="border border-gray-300 rounded-md px-3 py-2 text-sm w-full bg-gray-50 cursor-not-allowed"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Action Buttons */}
-                                <div className="flex justify-between items-center pt-6">
-                                    {/* Export/Import Buttons - Left */}
-                                    <div className="flex flex-wrap gap-3">
-                                        <div className="flex items-center gap-2 bg-white rounded-full px-4 py-2 shadow-lg">
-                                            <span className="text-xs font-black uppercase text-gray-600">Export</span>
-                                            <select
-                                                value={exportFormat}
-                                                onChange={(e) => setExportFormat(e.target.value)}
-                                                className="text-sm font-bold text-gray-700 bg-transparent outline-none"
-                                            >
-                                                <option value="word">Word</option>
-                                                <option value="excel">Excel</option>
-                                                <option value="pdf">PDF</option>
-                                            </select>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={handleExport}
-                                            className="bg-green-500 text-white px-4 py-2 rounded-full font-bold hover:bg-green-600 transition shadow-lg flex items-center gap-2"
-                                        >
-                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                            </svg>
-                                            Export
-                                        </button>
-
-                                        <div className="flex items-center gap-2 bg-white rounded-full px-4 py-2 shadow-lg">
-                                            <span className="text-xs font-black uppercase text-gray-600">Import</span>
-                                            <select
-                                                value={importFormat}
-                                                onChange={(e) => setImportFormat(e.target.value)}
-                                                className="text-sm font-bold text-gray-700 bg-transparent outline-none"
-                                            >
-                                                <option value="word">Word</option>
-                                                <option value="excel">Excel</option>
-                                                <option value="pdf">PDF</option>
-                                            </select>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => fileInputRef.current.click()}
-                                            className="bg-blue-500 text-white px-4 py-2 rounded-full font-bold hover:bg-blue-600 transition shadow-lg flex items-center gap-2"
-                                        >
-                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                                            </svg>
-                                            Import
-                                        </button>
                                         <input
-                                            ref={fileInputRef}
-                                            type="file"
-                                            accept={importAccept}
-                                            onChange={handleImport}
-                                            className="hidden"
+                                            type="text"
+                                            value={formData.middleName}
+                                            readOnly
+                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
+                                            placeholder="Middle Name"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={formData.familyName}
+                                            readOnly
+                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
+                                            placeholder="Family Name"
+                                        />
+                                        <input
+                                            type="date"
+                                            value={formData.dateOfBirth}
+                                            readOnly
+                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={formData.placeOfBirth}
+                                            readOnly
+                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
+                                            placeholder="Place of Birth"
+                                        />
+                                        <input
+                                            type="email"
+                                            value={formData.emailAddress}
+                                            readOnly
+                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
+                                            placeholder="Email Address"
                                         />
                                     </div>
-
-                                    {/* Submit Button - Right */}
-                                    <button
-                                        type="submit"
-                                        disabled={processing}
-                                        className="bg-[#091538] text-white px-12 py-3 rounded-full font-black uppercase tracking-wide hover:opacity-90 transition shadow-lg disabled:opacity-50"
-                                    >
-                                        {processing ? 'Submitting...' : 'Submit Request'}
-                                    </button>
                                 </div>
                             </div>
-                        </section>
+
+                            <div className="flex justify-end">
+                                <button
+                                    type="submit"
+                                    disabled={processing}
+                                    className="bg-[#091538] text-white px-6 py-3 rounded-full font-bold uppercase tracking-widest hover:opacity-90 disabled:opacity-50"
+                                >
+                                    {processing ? 'Submitting...' : 'Submit Request'}
+                                </button>
+                            </div>
+                        </div>
                     </form>
                 </main>
             </div>
