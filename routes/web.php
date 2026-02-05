@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CustomAuthController;
 use App\Http\Controllers\ProfileController;
@@ -29,12 +30,29 @@ Route::get('/head_dashboard', [CustomAuthController::class, 'headDashboard'])->n
 
 Route::post('/head/profile/update', [CustomAuthController::class, 'updateHeadProfile'])->name('head.profile.update');
 
+Route::post('/head/change-password', [CustomAuthController::class, 'changePassword'])->name('head.change.password');
+
+Route::get('/head/review-log', [CustomAuthController::class, 'reviewLog'])->name('head.review.log');
+
+Route::get('/head/requests', [CustomAuthController::class, 'requestsPage'])->name('head.requests');
+
 Route::get('/employee_dashboard', [CustomAuthController::class, 'employeeDashboard'])->name('employee.dashboard');
+
+Route::get('/employee/human-resources/request', [CustomAuthController::class, 'employeeHumanResourcesRequest'])->name('employee.hr.request');
 
 Route::post('/employee/profile/update', [CustomAuthController::class, 'updateEmployeeProfile'])->name('employee.profile.update');
 
+Route::post('/employee/upload-signature', [CustomAuthController::class, 'uploadEmployeeSignature'])->name('employee.upload.signature');
+
+Route::post('/employee/change-password', [CustomAuthController::class, 'changePassword'])->name('employee.change.password');
+
 // Simple logout endpoint for the custom auth flow
 Route::post('/logout', [CustomAuthController::class, 'logout'])->name('custom.logout');
+
+// Notification routes
+Route::get('/notifications', [CustomAuthController::class, 'getNotifications'])->name('notifications.get');
+Route::post('/notifications/read', [CustomAuthController::class, 'markNotificationRead'])->name('notifications.read');
+Route::post('/notifications/read-all', [CustomAuthController::class, 'markAllNotificationsRead'])->name('notifications.read-all');
 
 // Custom forgot password (heads -> employees)
 Route::get('/forgot-password-custom', function () {
@@ -42,6 +60,24 @@ Route::get('/forgot-password-custom', function () {
 })->name('forgot.custom');
 
 Route::post('/forgot-password-custom', [CustomAuthController::class, 'resetPassword'])->name('forgot.custom.post');
+
+// Admin account routes
+Route::get('/admin/create', [AdminController::class, 'create'])->name('admin.create');
+Route::post('/admin/register', [AdminController::class, 'store'])->name('admin.store');
+Route::get('/admin/dashboard', [CustomAuthController::class, 'adminDashboard'])->name('admin.dashboard');
+Route::post('/admin/profile/update', [CustomAuthController::class, 'updateAdminProfile'])->name('admin.profile.update');
+Route::get('/admin/manage-accounts', [CustomAuthController::class, 'manageAccounts'])->name('admin.manage-accounts');
+Route::get('/admin/audit-logs', [CustomAuthController::class, 'auditLogs'])->name('admin.audit-logs');
+Route::get('/admin/reset-password', [AdminController::class, 'showResetPassword'])->name('admin.password.reset');
+Route::post('/admin/reset-password', [AdminController::class, 'resetPassword'])->name('admin.password.reset.post');
+Route::get('/admin/change-password', [AdminController::class, 'showChangePassword'])->name('admin.password.change');
+Route::post('/admin/change-password', [AdminController::class, 'changePassword'])->name('admin.password.change.post');
+
+// Request management routes
+Route::post('/request/approve', [App\Http\Controllers\RequestController::class, 'approveRequest'])->name('request.approve');
+Route::post('/request/reject', [App\Http\Controllers\RequestController::class, 'rejectRequest'])->name('request.reject');
+Route::post('/request/complete', [App\Http\Controllers\RequestController::class, 'completeRequest'])->name('request.complete');
+Route::post('/request/submit', [App\Http\Controllers\RequestController::class, 'submitRequest'])->name('request.submit');
 
 // Dashboard - Protected by 'auth' middleware
 Route::get('/dashboard', function () {

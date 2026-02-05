@@ -11,9 +11,32 @@ use Inertia\Inertia;
 class HeadController extends Controller
 {
     // Show the head registration form
-    public function create()
+    public function create(Request $request)
     {
-        return Inertia::render('RegisterHead');
+        // Check if user is admin
+        if ($request->session()->get('role') !== 'admin') {
+            return redirect('/login');
+        }
+
+        $id = $request->session()->get('user_id');
+        $admin = DB::table('admins')->where('id', $id)->first();
+
+        if (!$admin) {
+            return redirect('/login');
+        }
+
+        $adminData = [
+            'id' => $admin->id,
+            'firstname' => $admin->firstname,
+            'lastname' => $admin->lastname,
+            'first_name' => $admin->firstname,
+            'last_name' => $admin->lastname,
+            'email' => $admin->email,
+        ];
+
+        return Inertia::render('RegisterHead', [
+            'admin' => $adminData,
+        ]);
     }
 
     // Store a new head into the heads table
