@@ -1,0 +1,345 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Inertia\Inertia;
+
+class BudgetController extends Controller
+{
+    // Submit a new PCV (Petty Cash Voucher) request
+    public function submitRequest(Request $request)
+    {
+        try {
+            // Validate incoming data
+            $validated = $request->validate([
+                'pcvDate' => 'required|date',
+                'entityName' => 'required|string',
+                'fundCluster' => 'nullable|string',
+                'payeeOffice' => 'required|string',
+                'address' => 'required|string',
+                'responsibilityCenterCode' => 'required|string',
+                'department' => 'nullable|string',
+                'particulars' => 'required|array',
+                'amounts' => 'required|array',
+                'requestedByName' => 'required|string',
+                'requestedByPosition' => 'nullable|string',
+                'approvedByName' => 'nullable|string',
+                'approvedByPosition' => 'nullable|string',
+                'payeeName' => 'nullable|string',
+                'payeeDate' => 'nullable|date',
+                'cashReceivedBy' => 'nullable|string',
+            ]);
+
+            $userId = $request->session()->get('user_id');
+
+            // Temporary PCV No. placeholder (real PCV No. assigned on approval)
+            $pcvNo = 'PENDING-' . date('Y') . '-' . str_pad(DB::table('budget_requests')->count() + 1, 5, '0', STR_PAD_LEFT);
+
+            // Create budget request record
+            $insertData = [
+                'user_id' => $userId,
+                'pcv_no' => $pcvNo,
+                'pcv_date' => $validated['pcvDate'],
+                'entity_name' => $validated['entityName'],
+                'fund_cluster' => $validated['fundCluster'] ?? '',
+                'payee_office' => $validated['payeeOffice'],
+                'address' => $validated['address'],
+                'responsibility_center_code' => $validated['responsibilityCenterCode'],
+                'particulars' => json_encode($validated['particulars']),
+                'amounts' => json_encode($validated['amounts']),
+                'requested_by_name' => $validated['requestedByName'],
+                'requested_by_position' => $validated['requestedByPosition'] ?? '',
+                'approved_by_name' => $validated['approvedByName'] ?? '',
+                'approved_by_position' => $validated['approvedByPosition'] ?? '',
+                'paid_by_name' => '',
+                'paid_by_position' => 'Petty Cash Custodian',
+                'cash_received_by' => $validated['cashReceivedBy'] ?? '',
+                'payee_name' => $validated['payeeName'] ?? '',
+                'payee_date' => $validated['payeeDate'] ?? now()->toDateString(),
+                'total_amount_granted' => '',
+                'or_invoice_no' => '',
+                'amount_refunded' => '',
+                'status' => 'submitted',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+
+            if (Schema::hasColumn('budget_requests', 'department')) {
+                $insertData['department'] = $validated['department'] ?? 'Budget';
+            }
+
+            $request_id = DB::table('budget_requests')->insertGetId($insertData);
+
+            // Create notification for Budget Heads
+            $budgetHeads = DB::table('heads')
+                ->whereRaw('LOWER(department) IN (?, ?)', ['budget', 'budgeting'])
+                ->get();
+
+            foreach ($budgetHeads as $head) {
+                DB::table('notifications')->insert([
+                    'recipient_role' => 'head',
+                    'recipient_id' => $head->id,
+                    'type' => 'budget_request',
+                    'title' => 'New PCV Request',
+                    'message' => 'New PCV (Petty Cash Voucher) request submitted for approval',
+                    'related_request_id' => $request_id,
+                    'is_read' => false,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            return redirect()->back()->with('success', 'PCV submitted successfully! A request code will be assigned once approved by the Budget Head.');
+        } catch (\Exception $e) {
+            return redirect()->back()
+                ->with('error', 'Failed to submit PCV: '.$e->getMessage())
+                ->withInput();
+        }
+    }
+
+    // Approve a budget request
+    public function approveRequest(Request $request)
+    {
+        try {
+            $validated = $request->validate([
+                'request_id' => 'required|integer|exists:budget_requests,id',
+                'approved_by_name' => 'required|string',
+                'approved_by_position' => 'nullable|string',
+                'fund_cluster' => 'required|string',
+                'notes' => 'nullable|string',
+            ]);
+
+            $userId = $request->session()->get('user_id');
+
+            // Get the current budget request
+            $budgetRequest = DB::table('budget_requests')
+                ->where('id', $validated['request_id'])
+                ->first();
+
+            // Generate PCV No. based on approved count only
+            $approvedCount = DB::table('budget_requests')->where('status', 'approved')->count();
+            $pcvNo = 'PCV-' . date('Y') . '-' . str_pad($approvedCount + 1, 5, '0', STR_PAD_LEFT);
+
+            // Update budget request with approval details
+            DB::table('budget_requests')
+                ->where('id', $validated['request_id'])
+                ->update([
+                    'pcv_no' => $pcvNo,
+                    'fund_cluster' => $validated['fund_cluster'],
+                    'approved_by_name' => $validated['approved_by_name'],
+                    'approved_by_position' => $validated['approved_by_position'] ?? '',
+                    'status' => 'approved',
+                    'approved_by_id' => $userId,
+                    'approval_notes' => $validated['notes'],
+                    'updated_at' => now(),
+                ]);
+
+            // Notify the requester (employee)
+            DB::table('notifications')->insert([
+                'recipient_role' => 'employee',
+                'recipient_id' => $budgetRequest->user_id,
+                'type' => 'budget_approved',
+                'title' => 'PCV Approved',
+                'message' => 'Your PCV (Petty Cash Voucher) has been approved! You may now fill out Section II. PCV No: ' . $pcvNo,
+                'related_request_id' => $validated['request_id'],
+                'is_read' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            if ($request->expectsJson()) {
+                return response()->json(['success' => true, 'pcv_no' => $pcvNo]);
+            }
+
+            return redirect()->back()->with('success', 'PCV approved successfully! PCV No: ' . $pcvNo);
+        } catch (\Exception $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'error' => 'Failed to approve PCV: '.$e->getMessage()], 500);
+            }
+
+            return redirect()->back()->with('error', 'Failed to approve PCV: '.$e->getMessage());
+        }
+    }
+
+    // Reject a budget request
+    public function rejectRequest(Request $request)
+    {
+        try {
+            $validated = $request->validate([
+                'request_id' => 'required|integer|exists:budget_requests,id',
+                'reason' => 'required|string',
+            ]);
+
+            $userId = $request->session()->get('user_id');
+
+            // Update budget request status
+            DB::table('budget_requests')
+                ->where('id', $validated['request_id'])
+                ->update([
+                    'status' => 'rejected',
+                    'rejected_by_id' => $userId,
+                    'rejection_reason' => $validated['reason'],
+                    'updated_at' => now(),
+                ]);
+
+            // Get the original requester
+            $budgetRequest = DB::table('budget_requests')
+                ->where('id', $validated['request_id'])
+                ->first();
+
+            // Notify the requester (employee)
+            DB::table('notifications')->insert([
+                'recipient_role' => 'employee',
+                'recipient_id' => $budgetRequest->user_id,
+                'type' => 'budget_rejected',
+                'title' => 'PCV Rejected',
+                'message' => 'Your PCV (Petty Cash Voucher) request has been rejected. You may still fill out Section II. Reason: ' . $validated['reason'],
+                'related_request_id' => $validated['request_id'],
+                'is_read' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            if ($request->expectsJson()) {
+                return response()->json(['success' => true]);
+            }
+
+            return redirect()->back()->with('success', 'PCV rejected and employee notified!');
+        } catch (\Exception $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'error' => 'Failed to reject PCV: '.$e->getMessage()], 500);
+            }
+
+            return redirect()->back()->with('error', 'Failed to reject PCV: '.$e->getMessage());
+        }
+    }
+
+    // Update liquidation details (Section II) after approval
+    public function updateLiquidation(Request $request)
+    {
+        try {
+            $validated = $request->validate([
+                'request_id' => 'required|integer|exists:budget_requests,id',
+                'totalAmountGranted' => 'required|string',
+                'totalAmountPaidPerOR' => 'required|string',
+                'amountRefunded' => 'required|string',
+                'payeeDate' => 'nullable|date',
+            ]);
+
+            $userId = $request->session()->get('user_id');
+
+            $budgetRequest = DB::table('budget_requests')
+                ->where('id', $validated['request_id'])
+                ->first();
+
+            if (! $budgetRequest || (int) $budgetRequest->user_id !== (int) $userId) {
+                return redirect()->back()->with('error', 'Unauthorized to update this request.');
+            }
+
+            if ($budgetRequest->status !== 'approved') {
+                return redirect()->back()->with('error', 'Request is not approved yet.');
+            }
+
+            DB::table('budget_requests')
+                ->where('id', $validated['request_id'])
+                ->update([
+                    'total_amount_granted' => $validated['totalAmountGranted'],
+                    'or_invoice_no' => $validated['totalAmountPaidPerOR'],
+                    'amount_refunded' => $validated['amountRefunded'],
+                    'payee_date' => $validated['payeeDate'] ?? $budgetRequest->payee_date,
+                    'updated_at' => now(),
+                ]);
+
+            return redirect()->back()->with('success', 'Liquidation details submitted successfully.');
+        } catch (\Exception $e) {
+            return redirect()->back()->with('error', 'Failed to submit liquidation details: '.$e->getMessage());
+        }
+    }
+
+    // Get budget requests for head approval
+    public function getBudgetRequests(Request $request)
+    {
+        try {
+            $userId = $request->session()->get('user_id');
+
+            // Get all budget requests with employee details
+            $budgetRequests = DB::table('budget_requests')
+                ->leftJoin('employees', 'budget_requests.user_id', '=', 'employees.id')
+                ->select(
+                    'budget_requests.id',
+                    'budget_requests.pcv_no',
+                    'budget_requests.entity_name',
+                    'budget_requests.status',
+                    'budget_requests.created_at',
+                    'employees.first_name',
+                    'employees.middle_name',
+                    'employees.last_name'
+                )
+                ->orderBy('budget_requests.created_at', 'desc')
+                ->get();
+
+            $unreadCount = DB::table('notifications')
+                ->where('recipient_role', 'head')
+                ->where('recipient_id', $userId)
+                ->where('is_read', false)
+                ->count();
+
+            return Inertia::render('Head/BudgetRequests', [
+                'budgetRequests' => $budgetRequests,
+                'unreadNotifications' => $unreadCount,
+            ]);
+        } catch (\Exception $e) {
+            return redirect()->back()->with('error', 'Failed to load budget requests: '.$e->getMessage());
+        }
+    }
+
+    // Get single budget request details
+    public function getRequestDetails($id)
+    {
+        try {
+            $budgetRequest = DB::table('budget_requests')
+                ->where('id', $id)
+                ->first();
+
+            if (! $budgetRequest) {
+                return redirect()->back()->with('error', 'Budget request not found');
+            }
+
+            return response()->json([
+                'id' => $budgetRequest->id,
+                'pcv_no' => $budgetRequest->pcv_no,
+                'pcv_date' => $budgetRequest->pcv_date,
+                'entity_name' => $budgetRequest->entity_name,
+                'fund_cluster' => $budgetRequest->fund_cluster,
+                'department' => $budgetRequest->department ?? 'Budget',
+                'payee_office' => $budgetRequest->payee_office,
+                'address' => $budgetRequest->address,
+                'responsibility_center_code' => $budgetRequest->responsibility_center_code,
+                'particulars' => json_decode($budgetRequest->particulars, true),
+                'amounts' => json_decode($budgetRequest->amounts, true),
+                'requested_by_name' => $budgetRequest->requested_by_name,
+                'requested_by_position' => $budgetRequest->requested_by_position,
+                'approved_by_name' => $budgetRequest->approved_by_name,
+                'approved_by_position' => $budgetRequest->approved_by_position,
+                'paid_by_name' => $budgetRequest->paid_by_name,
+                'paid_by_position' => $budgetRequest->paid_by_position,
+                'cash_received_by' => $budgetRequest->cash_received_by,
+                'payee_name' => $budgetRequest->payee_name,
+                'payee_date' => $budgetRequest->payee_date,
+                'total_amount_granted' => $budgetRequest->total_amount_granted,
+                'or_invoice_no' => $budgetRequest->or_invoice_no,
+                'amount_refunded' => $budgetRequest->amount_refunded,
+                'status' => $budgetRequest->status,
+                'approval_notes' => $budgetRequest->approval_notes,
+                'rejection_reason' => $budgetRequest->rejection_reason,
+                'created_at' => $budgetRequest->created_at,
+                'updated_at' => $budgetRequest->updated_at,
+            ]);
+        } catch (\Exception $e) {
+            return response()->json(['error' => 'Failed to load request details: '.$e->getMessage()], 500);
+        }
+    }
+}

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use App\Helpers\AuditLogger;
 
 class RequestController extends Controller
@@ -28,10 +29,62 @@ class RequestController extends Controller
             return response()->json(['error' => 'Request not found'], 404);
         }
 
-        // Update request status
+        // Generate request code (sequence per year-month) when approving
+        $approvedAt = now();
+        $year = $approvedAt->format('y');
+        $month = $approvedAt->format('m');
+        $prefix = "DMW-HRMO-PERSONNEL-A-RQST-{$year}-{$month}-";
+
+        $requestCode = null;
+        if (Schema::hasColumn('requests', 'request_code')) {
+            $requestCode = $req->request_code;
+            if (!$requestCode) {
+                $latestCode = DB::table('requests')
+                    ->whereNotNull('request_code')
+                    ->where('request_code', 'like', $prefix . '%')
+                    ->orderBy('request_code', 'desc')
+                    ->value('request_code');
+
+                $nextSequence = 1;
+                if ($latestCode) {
+                    $lastDigits = substr($latestCode, -4);
+                    if (ctype_digit($lastDigits)) {
+                        $nextSequence = (int) $lastDigits + 1;
+                    }
+                }
+
+                $requestCode = $prefix . str_pad((string) $nextSequence, 4, '0', STR_PAD_LEFT);
+            }
+        }
+
+        // Update request status and assign request code
+        $update = [
+            'status' => 'approved',
+            'completed_at' => $approvedAt,
+            'updated_at' => now(),
+        ];
+        if ($requestCode) {
+            $update['request_code'] = $requestCode;
+        }
+
         DB::table('requests')
             ->where('id', $validated['request_id'])
-            ->update(['status' => 'approved', 'updated_at' => now()]);
+            ->update($update);
+
+        // Notify employee about approval
+        if ($req && $req->employee_id) {
+            DB::table('notifications')->insert([
+                'recipient_role' => 'employee',
+                'recipient_id' => $req->employee_id,
+                'type' => 'request_approved',
+                'title' => 'Human Resources Request Approved',
+                'message' => 'Your human resources request (' . ($requestCode ?? 'Request #' . $req->id) . ') has been approved.',
+                'related_request_id' => $req->id,
+                'is_read' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
 
         // Get user info based on role
         $userId = $request->session()->get('user_id');
@@ -79,6 +132,21 @@ class RequestController extends Controller
         DB::table('requests')
             ->where('id', $validated['request_id'])
             ->update(['status' => 'rejected', 'updated_at' => now()]);
+
+        // Notify employee about rejection
+        if ($req && $req->employee_id) {
+            DB::table('notifications')->insert([
+                'recipient_role' => 'employee',
+                'recipient_id' => $req->employee_id,
+                'type' => 'request_rejected',
+                'title' => 'Human Resources Request Declined',
+                'message' => 'Your human resources request has been declined.',
+                'related_request_id' => $req->id,
+                'is_read' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
 
         // Get user info based on role
         $userId = $request->session()->get('user_id');
@@ -161,17 +229,39 @@ class RequestController extends Controller
         $employeeId = $request->session()->get('user_id');
         $employee = DB::table('employees')->where('id', $employeeId)->first();
 
-        // Get HR head if this is an HR request
+        // Determine department and assign to appropriate head
         $assignedToId = null;
         $assignedRole = null;
-        
-        if (isset($validated['department']) && $validated['department'] === 'Human Resources') {
-            $head = DB::table('heads')->where('department', 'Human Resources')->first();
+        $department = isset($validated['department']) ? trim((string) $validated['department']) : '';
+
+        if ($department === '' && ($validated['form_type'] ?? '') === 'HR Request') {
+            $department = 'Human Resources';
+        }
+
+        if ($department === '') {
+            $department = 'Human Resources';
+        }
+
+        if ($department) {
+            $normalizedDepartment = strtolower(trim($department));
+            $head = DB::table('heads')
+                ->whereRaw('LOWER(department) = ?', [$normalizedDepartment])
+                ->first();
+
+            if (!$head && $normalizedDepartment === 'human resources') {
+                $head = DB::table('heads')
+                    ->whereRaw('LOWER(department) LIKE ?', ['%human%'])
+                    ->first();
+            }
+
             if ($head) {
                 $assignedToId = $head->id;
                 $assignedRole = 'head';
             }
         }
+
+        // Prepare employee name for logging/notifications
+        $employeeName = $employee ? "{$employee->first_name} {$employee->last_name}" : 'Unknown';
 
         // Create the request
         $requestId = DB::table('requests')->insertGetId([
@@ -179,7 +269,7 @@ class RequestController extends Controller
             'title' => $validated['title'] ?? 'HR Document Request',
             'description' => $validated['description'] ?? null,
             'form_type' => $validated['form_type'] ?? 'HR Request',
-            'department' => $validated['department'] ?? null,
+            'department' => $department,
             'form_data' => isset($validated['form_data']) ? json_encode($validated['form_data']) : null,
             'assigned_to' => $assignedToId,
             'assigned_role' => $assignedRole,
@@ -196,7 +286,7 @@ class RequestController extends Controller
                 'recipient_id' => $assignedToId,
                 'type' => 'request_submitted',
                 'title' => 'New Request Submitted',
-                'message' => "{$employeeName} submitted a new {$validated['form_type']} request to {$validated['department']}",
+                'message' => "{$employeeName} submitted a new " . ($validated['form_type'] ?? 'Request') . " request to " . ($validated['department'] ?? 'your department'),
                 'related_request_id' => $requestId,
                 'is_read' => false,
                 'created_at' => now(),
@@ -205,8 +295,11 @@ class RequestController extends Controller
         }
 
         // Log the action
-        $employeeName = "{$employee->first_name} {$employee->last_name}";
         AuditLogger::log('employee', $employeeName, 'Submit Request', $employee->email, "Submitted request #{$requestId} - HR Document Request");
+
+        if (!$assignedToId) {
+            AuditLogger::log('system', 'System', 'Request Assignment Failed', 'system@local', "Request #{$requestId} has no assigned head for department: " . ($department ?? 'N/A'));
+        }
 
         return response()->json(['success' => true, 'message' => 'Request submitted successfully', 'request_id' => $requestId]);
     }

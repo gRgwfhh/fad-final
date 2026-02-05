@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { router } from '@inertiajs/react';
 
 export default function Header({ user, role = 'head', accountLabel = 'Account', unreadNotifications = 0 }) {
     const firstName = user?.first_name ?? user?.firstname ?? '';
@@ -214,7 +215,7 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
         }
     };
 
-    const handleNotificationRead = async (notificationId) => {
+    const handleNotificationRead = async (notification) => {
         try {
             const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
             await fetch('/notifications/read', {
@@ -224,14 +225,37 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                     'X-CSRF-TOKEN': token,
                     'Accept': 'application/json',
                 },
-                body: JSON.stringify({ notification_id: notificationId }),
+                body: JSON.stringify({ notification_id: notification.id }),
             });
             
             // Update local state
             setNotifications(notifications.map(n => 
-                n.id === notificationId ? { ...n, is_read: true } : n
+                n.id === notification.id ? { ...n, is_read: true } : n
             ));
             setNotificationCount(Math.max(0, notificationCount - 1));
+            
+            // Navigate based on role and notification type
+            if (notification.related_request_id) {
+                setNotificationOpen(false);
+                
+                if (role === 'employee') {
+                    // For employees, check if the notification is about an approved/rejected request
+                    if (notification.type === 'procurement_request_approved' || 
+                        notification.type === 'procurement_request_rejected' ||
+                        notification.type === 'request_approved' ||
+                        notification.type === 'request_rejected' ||
+                        notification.type === 'request_completed') {
+                        // Navigate to the document viewer
+                        router.visit(`/employee/document/${notification.related_request_id}`);
+                    } else {
+                        router.visit('/employee_dashboard');
+                    }
+                } else if (role === 'head') {
+                    router.visit(`/head/requests?request_id=${notification.related_request_id}`);
+                } else {
+                    router.visit('/employee_dashboard');
+                }
+            }
         } catch (error) {
             console.error('Error marking notification as read:', error);
         }
@@ -335,22 +359,49 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                         </div>
                         <div className="divide-y divide-gray-100">
                             {notifications.length > 0 ? (
-                                notifications.map((notification) => (
-                                    <div 
-                                        key={notification.id}
-                                        className={`px-4 py-4 hover:bg-gray-50 transition-colors cursor-pointer ${!notification.is_read ? 'bg-blue-50' : ''}`}
-                                        onClick={() => handleNotificationRead(notification.id)}
-                                    >
-                                        <div className="flex justify-between items-start">
-                                            <p className="text-xs font-bold text-gray-700">{notification.title}</p>
-                                            {!notification.is_read && (
-                                                <span className="bg-blue-500 rounded-full h-2 w-2 flex-shrink-0 mt-1"></span>
+                                notifications.map((notification) => {
+                                    const isApproved = notification.type === 'procurement_request_approved' || notification.type === 'request_approved';
+                                    const isRejected = notification.type === 'procurement_request_rejected' || notification.type === 'request_rejected';
+                                    const hasDocument = notification.related_request_id && (isApproved || isRejected || notification.type === 'request_completed');
+                                    
+                                    return (
+                                        <div 
+                                            key={notification.id}
+                                            className={`px-4 py-4 hover:bg-gray-50 transition-colors cursor-pointer ${!notification.is_read ? 'bg-blue-50' : ''}`}
+                                            onClick={() => handleNotificationRead(notification)}
+                                        >
+                                            <div className="flex justify-between items-start">
+                                                <div className="flex items-center gap-2">
+                                                    {isApproved && (
+                                                        <span className="text-green-600">
+                                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                                                                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                                                            </svg>
+                                                        </span>
+                                                    )}
+                                                    {isRejected && (
+                                                        <span className="text-red-600">
+                                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                                                                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+                                                            </svg>
+                                                        </span>
+                                                    )}
+                                                    <p className="text-xs font-bold text-gray-700">{notification.title}</p>
+                                                </div>
+                                                {!notification.is_read && (
+                                                    <span className="bg-blue-500 rounded-full h-2 w-2 flex-shrink-0 mt-1"></span>
+                                                )}
+                                            </div>
+                                            <p className="text-xs text-gray-600 mt-1">{notification.message}</p>
+                                            {hasDocument && role === 'employee' && (
+                                                <p className="text-[10px] text-blue-600 font-semibold mt-1">
+                                                    📄 Click to view document
+                                                </p>
                                             )}
+                                            <p className="text-[10px] text-gray-400 mt-2">{formatNotificationTime(notification.created_at)}</p>
                                         </div>
-                                        <p className="text-xs text-gray-600 mt-1">{notification.message}</p>
-                                        <p className="text-[10px] text-gray-400 mt-2">{formatNotificationTime(notification.created_at)}</p>
-                                    </div>
-                                ))
+                                    );
+                                })
                             ) : (
                                 <div className="px-4 py-4">
                                     <p className="text-xs font-bold text-gray-700">No Notifications</p>

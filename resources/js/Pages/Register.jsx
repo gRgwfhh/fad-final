@@ -6,6 +6,7 @@ export default function Register() {
         first_name: '', 
         last_name: '', 
         dob: '',
+        place_of_birth: '',
         contact: '',
         email: '', 
         password: '',
@@ -52,6 +53,14 @@ export default function Register() {
                         onChange={e => setData('dob', e.target.value)} 
                     />
                     {errors.dob && <p className="text-red-500 text-sm mt-1">{errors.dob}</p>}
+
+                    <input 
+                        type="text" 
+                        placeholder="Place of Birth" 
+                        className="w-full bg-[#f1f3f6] border-none p-4 rounded-xl outline-none text-gray-700 shadow-inner" 
+                        onChange={e => setData('place_of_birth', e.target.value)} 
+                    />
+                    {errors.place_of_birth && <p className="text-red-500 text-sm mt-1">{errors.place_of_birth}</p>}
 
                     <input 
                         type="text" 

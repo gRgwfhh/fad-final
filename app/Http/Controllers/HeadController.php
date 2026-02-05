@@ -59,6 +59,6 @@ class HeadController extends Controller
             'created_at' => now(),
         ]);
 
-        return redirect()->route('login')->with('success', 'Head account created successfully! Please log in.');
+        return redirect()->route('admin.dashboard')->with('success', 'Head account created successfully!');
     }
 }

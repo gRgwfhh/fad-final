@@ -4,24 +4,22 @@ import Header from '../../Components/Header';
 
 export default function ManageAccounts() {
     const { admin, statistics = {}, heads = [], employees = [] } = usePage().props;
-    const [activeTab, setActiveTab] = useState('heads');
-    const [toggleOn, setToggleOn] = useState(false);
+    const [activeTab, setActiveTab] = useState('all');
 
-    const accounts = activeTab === 'heads' ? heads : employees;
-    const tabLabel = activeTab === 'heads' ? 'HEAD ACCOUNTS' : 'EMPLOYEE ACCOUNTS';
-    const stats = activeTab === 'heads'
-        ? {
-            label: 'Head',
-            online: statistics.onlineHeads ?? 0,
-            total: statistics.totalHeads ?? 0,
-            offline: statistics.offlineHeads ?? 0,
+    const getDisplayAccounts = () => {
+        if (activeTab === 'all') {
+            return [
+                ...heads.map(h => ({ ...h, type: 'Head' })),
+                ...employees.map(e => ({ ...e, type: 'Employee' }))
+            ];
+        } else if (activeTab === 'heads') {
+            return heads.map(h => ({ ...h, type: 'Head' }));
+        } else {
+            return employees.map(e => ({ ...e, type: 'Employee' }));
         }
-        : {
-            label: 'Employee',
-            online: statistics.onlineEmployees ?? 0,
-            total: statistics.totalEmployees ?? 0,
-            offline: statistics.offlineEmployees ?? 0,
-        };
+    };
+
+    const accounts = getDisplayAccounts();
 
     return (
         <div className="min-h-screen bg-[#091538]" style={{ fontFamily: "'Montserrat', sans-serif" }}>
@@ -47,29 +45,37 @@ export default function ManageAccounts() {
             <main className="px-10 py-10">
                 {/* Toggle/Tab Buttons */}
                 <div className="max-w-6xl mx-auto mb-8 flex items-center justify-between">
-                    {/* Toggle Switch */}
-
                     {/* Tab Buttons */}
-                    <div className="flex gap-6">
+                    <div className="flex gap-4">
                         <button
-                            onClick={() => setActiveTab('heads')}
-                            className={`px-8 py-3 rounded-2xl font-black uppercase tracking-widest transition-all ${
-                                activeTab === 'heads'
-                                    ? 'bg-pink-300 text-[#091538]'
-                                    : 'bg-white text-[#091538] hover:opacity-90'
+                            onClick={() => setActiveTab('all')}
+                            className={`px-6 py-3 rounded-2xl font-bold uppercase tracking-widest transition-all text-sm border-2 ${
+                                activeTab === 'all'
+                                    ? 'bg-[#091538] text-white border-white'
+                                    : 'bg-white text-[#091538] border-transparent hover:border-white'
                             }`}
                         >
-                            Head Accounts
+                            All Accounts
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('heads')}
+                            className={`px-6 py-3 rounded-2xl font-bold uppercase tracking-widest transition-all text-sm border-2 ${
+                                activeTab === 'heads'
+                                    ? 'bg-[#091538] text-white border-white'
+                                    : 'bg-white text-[#091538] border-transparent hover:border-white'
+                            }`}
+                        >
+                            Heads Only
                         </button>
                         <button
                             onClick={() => setActiveTab('employees')}
-                            className={`px-8 py-3 rounded-2xl font-black uppercase tracking-widest transition-all ${
+                            className={`px-6 py-3 rounded-2xl font-bold uppercase tracking-widest transition-all text-sm border-2 ${
                                 activeTab === 'employees'
-                                    ? 'bg-pink-300 text-[#091538]'
-                                    : 'bg-white text-[#091538] hover:opacity-90'
+                                    ? 'bg-[#091538] text-white border-white'
+                                    : 'bg-white text-[#091538] border-transparent hover:border-white'
                             }`}
                         >
-                            Employee Accounts
+                            Employees Only
                         </button>
                     </div>
                 </div>
@@ -81,12 +87,16 @@ export default function ManageAccounts() {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-8 px-8 pb-8">
                         {[
-                            { label: `Online ${stats.label} Accounts`, value: stats.online },
-                            { label: `${stats.label} Accounts`, value: stats.total },
-                            { label: `Offline ${stats.label} Accounts`, value: stats.offline },
+                            { label: 'Total Head Accounts', value: statistics.totalHeads || 0 },
+                            { label: 'Total Employee Accounts', value: statistics.totalEmployees || 0 },
+                            { label: 'Total Admin Users', value: statistics.totalAdmins || 0 },
                         ].map((item) => (
                             <div key={item.label} className="flex items-center gap-6">
-                                <div className="w-24 h-24 rounded-full bg-gray-300 flex-shrink-0" />
+                                <div className="w-24 h-24 rounded-full bg-[#091538] flex-shrink-0 flex items-center justify-center">
+                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-12 w-12 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.856-1.487M15 10a3 3 0 11-6 0 3 3 0 016 0zM9 20H4v-2a6 6 0 0112 0v2H9z" />
+                                    </svg>
+                                </div>
                                 <div>
                                     <p className="text-xs uppercase text-gray-500 font-bold tracking-widest">{item.label}</p>
                                     <p className="text-4xl font-black text-[#091538] mt-2">{item.value}</p>
@@ -98,53 +108,52 @@ export default function ManageAccounts() {
 
                 {/* Accounts Grid */}
                 <section className="max-w-6xl mx-auto">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                        {accounts.map((account, index) => (
-                            <div
-                                key={account.id || index}
-                                className="bg-white rounded-3xl shadow-2xl overflow-hidden hover:shadow-3xl transition-shadow cursor-pointer"
-                            >
-                                {/* Profile Image Area */}
-                                <div className="h-48 bg-gray-300 flex items-center justify-center">
-                                    {account.profile_image ? (
-                                        <img
-                                            src={
-                                                account.profile_image.startsWith('http') ||
-                                                account.profile_image.startsWith('/') ||
-                                                account.profile_image.startsWith('data')
-                                                    ? account.profile_image
-                                                    : `/${account.profile_image}`
-                                            }
-                                            alt={`${account.first_name} ${account.last_name}`}
-                                            className="w-full h-full object-cover"
-                                        />
-                                    ) : (
-                                        <div className="w-32 h-32 rounded-full bg-gray-400" />
-                                    )}
-                                </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                        {accounts.length > 0 ? (
+                            accounts.map((account, index) => (
+                                <div
+                                    key={account.id || index}
+                                    className="bg-white rounded-3xl shadow-2xl overflow-hidden hover:shadow-3xl transition-shadow cursor-pointer"
+                                >
+                                    {/* Profile Image Area */}
+                                    <div className="h-48 bg-gray-300 flex items-center justify-center relative">
+                                        {account.profile_image ? (
+                                            <img
+                                                src={
+                                                    account.profile_image.startsWith('http') ||
+                                                    account.profile_image.startsWith('/') ||
+                                                    account.profile_image.startsWith('data')
+                                                        ? account.profile_image
+                                                        : `/${account.profile_image}`
+                                                }
+                                                alt={`${account.first_name} ${account.last_name}`}
+                                                className="w-full h-full object-cover"
+                                            />
+                                        ) : (
+                                            <div className="w-32 h-32 rounded-full bg-gray-400" />
+                                        )}
+                                        {/* Account Type Badge */}
+                                        <div className="absolute top-3 right-3 bg-[#091538] text-white px-3 py-1 rounded-full text-xs font-black uppercase">
+                                            {account.type}
+                                        </div>
+                                    </div>
 
-                                {/* Account Info */}
-                                <div className="p-6 text-center">
-                                    <h3 className="text-[#091538] font-black uppercase text-sm tracking-widest">
-                                        {account.first_name} {account.last_name}
-                                    </h3>
-                                    <div className="flex items-center justify-center gap-2 mt-4">
-                                        <span className="w-3 h-3 rounded-full bg-green-500"></span>
-                                        <p className="text-xs uppercase text-gray-600 font-bold tracking-widest">
-                                            Status Online
-                                        </p>
+                                    {/* Account Info */}
+                                    <div className="p-6 text-center">
+                                        <h3 className="text-[#091538] font-black uppercase text-sm tracking-widest">
+                                            {account.first_name} {account.last_name}
+                                        </h3>
+                                        {account.email && (
+                                            <p className="text-gray-600 text-xs mt-2 truncate">{account.email}</p>
+                                        )}
                                     </div>
                                 </div>
+                            ))
+                        ) : (
+                            <div className="col-span-full text-center py-12">
+                                <p className="text-white text-lg font-bold">No accounts found</p>
                             </div>
-                        ))}
-
-                        {/* Empty Card Placeholders */}
-                        {[...Array(Math.max(0, 6 - accounts.length))].map((_, i) => (
-                            <div
-                                key={`empty-${i}`}
-                                className="bg-white rounded-3xl shadow-2xl h-96 hover:shadow-3xl transition-shadow"
-                            />
-                        ))}
+                        )}
                     </div>
                 </section>
             </main>

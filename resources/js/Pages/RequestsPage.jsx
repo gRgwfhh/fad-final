@@ -1,25 +1,78 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import Header from '../Components/Header';
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
 
-export default function RequestsPage({ head, pendingRequests = [], approvedRequests = [], unreadNotifications = 0 }) {
+export default function RequestsPage({ head, pendingRequests = [], approvedRequests = [], rejectedRequests = [], unreadNotifications = 0 }) {
     const [selectedRequest, setSelectedRequest] = useState(null);
     const [modalOpen, setModalOpen] = useState(false);
     const [currentTab, setCurrentTab] = useState('pending');
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 5;
     const [actionLoading, setActionLoading] = useState(false);
+    const [successMessage, setSuccessMessage] = useState('');
+    const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
+    const [pdfLoading, setPdfLoading] = useState(false);
+    const [budgetDetails, setBudgetDetails] = useState(null);
+    const [budgetApproval, setBudgetApproval] = useState({
+        approved_by_name: '',
+        fund_cluster: 'Regular Agency Fund',
+        notes: '',
+    });
+    const [budgetRejectReason, setBudgetRejectReason] = useState('');
+    const documentRef = useRef(null);
+    const pdfUrlRef = useRef(null);
 
-    const allRequests = currentTab === 'pending' ? pendingRequests : approvedRequests;
+    const allRequests = currentTab === 'pending' ? pendingRequests : currentTab === 'approved' ? approvedRequests : rejectedRequests;
+
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const requestIdParam = params.get('request_id');
+
+        if (!requestIdParam) return;
+
+        const requestId = Number(requestIdParam);
+        if (Number.isNaN(requestId)) return;
+
+        const pendingMatch = pendingRequests.find((req) => Number(req.id) === requestId);
+        const approvedMatch = approvedRequests.find((req) => Number(req.id) === requestId);
+
+        if (pendingMatch) {
+            setCurrentTab('pending');
+            openModal(pendingMatch);
+        } else if (approvedMatch) {
+            setCurrentTab('approved');
+            openModal(approvedMatch);
+        }
+    }, [pendingRequests, approvedRequests]);
 
     const openModal = (request) => {
         setSelectedRequest(request);
         setModalOpen(true);
+        if (isBudgetRequest(request) && head) {
+            setBudgetApproval((prev) => ({
+                ...prev,
+                approved_by_name: `${head.first_name || ''} ${head.last_name || ''}`.trim(),
+                fund_cluster: prev.fund_cluster || 'Regular Agency Fund',
+            }));
+        }
     };
 
     const closeModal = () => {
         setModalOpen(false);
         setSelectedRequest(null);
+        setBudgetDetails(null);
+        setBudgetApproval({
+            approved_by_name: '',
+            fund_cluster: 'Regular Agency Fund',
+            notes: '',
+        });
+        setBudgetRejectReason('');
+        if (pdfPreviewUrl) {
+            URL.revokeObjectURL(pdfPreviewUrl);
+            setPdfPreviewUrl(null);
+        }
     };
 
     // Pagination helper
@@ -46,40 +99,280 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         }
     }, [modalOpen]);
 
-    const handleApprove = () => {
-        if (!selectedRequest) return;
-        
-        setActionLoading(true);
-        router.post('/request/approve', { request_id: selectedRequest.id }, {
-            onSuccess: () => {
-                setActionLoading(false);
-                closeModal();
-                // Reload page to reflect changes
-                window.location.reload();
-            },
-            onError: () => {
-                setActionLoading(false);
-                alert('Error approving request');
-            }
-        });
+    // Auto-hide success message after 3 seconds
+    useEffect(() => {
+        if (successMessage) {
+            const timer = setTimeout(() => setSuccessMessage(''), 3000);
+            return () => clearTimeout(timer);
+        }
+    }, [successMessage]);
+
+    const parseFormData = (data) => {
+        if (!data) return null;
+        try {
+            return typeof data === 'string' ? JSON.parse(data) : data;
+        } catch (error) {
+            console.error('Error parsing form data:', error);
+            return null;
+        }
     };
 
-    const handleReject = () => {
+    const getProcurementFormData = (request) => {
+        const formData = parseFormData(request.form_data);
+        if (!formData) return null;
+        return {
+            department: formData.department || request.department || '',
+            section: formData.section || '',
+            request_date: formData.request_date || '',
+            purpose: formData.purpose || request.purpose || '',
+            items: formData.items || [],
+            requested_by: formData.requested_by || {},
+            approved_by: formData.approved_by || {},
+        };
+    };
+
+    const isProcurementRequest = (request) => {
+        return request.form_type === 'PR' || request.form_type === 'AOQ' || request.form_type === 'RFQ' || request.title === 'Purchase Request';
+    };
+
+    const isBudgetRequest = (request) => {
+        return request.form_type === 'Budget PCV';
+    };
+
+    const generatePdfPreview = async () => {
+        if (!documentRef.current) {
+            console.error('Document ref is not available');
+            return null;
+        }
+        setPdfLoading(true);
+
+        try {
+            // Wait for all images to load
+            const images = documentRef.current.querySelectorAll('img');
+            const imageLoadPromises = Array.from(images).map(img => {
+                return new Promise((resolve) => {
+                    if (img.complete) {
+                        resolve();
+                    } else {
+                        img.addEventListener('load', resolve, { once: true });
+                        img.addEventListener('error', resolve, { once: true });
+                    }
+                });
+            });
+
+            await Promise.all(imageLoadPromises);
+
+            const canvas = await html2canvas(documentRef.current, {
+                scale: 2,
+                useCORS: true,
+                allowTaint: true,
+                backgroundColor: '#ffffff',
+                imageTimeout: 10000,
+                logging: false,
+                removeContainer: true,
+            });
+
+            const imgData = canvas.toDataURL('image/png');
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            const pdfWidth = pdf.internal.pageSize.getWidth();
+            const pdfHeight = pdf.internal.pageSize.getHeight();
+
+            const imgWidth = canvas.width;
+            const imgHeight = canvas.height;
+            const ratio = Math.min(pdfWidth / imgWidth, pdfHeight / imgHeight);
+            const imgX = (pdfWidth - imgWidth * ratio) / 2;
+            const imgY = 10;
+
+            pdf.addImage(imgData, 'PNG', imgX, imgY, imgWidth * ratio, imgHeight * ratio);
+            const pdfBlob = pdf.output('blob');
+
+            if (pdfPreviewUrl) {
+                URL.revokeObjectURL(pdfPreviewUrl);
+            }
+
+            const url = URL.createObjectURL(pdfBlob);
+            setPdfPreviewUrl(url);
+            return url;
+        } catch (error) {
+            console.error('Error generating PDF preview:', error);
+            alert('Error generating PDF. Please try again.');
+            return null;
+        } finally {
+            setPdfLoading(false);
+        }
+    };
+
+    const handlePrintPdf = async () => {
+        const printWindow = window.open('about:blank', '_blank');
+        if (!printWindow) {
+            alert('Popup blocked. Please allow popups for printing.');
+            return;
+        }
+        printWindow.document.write('<p style="font-family: Arial, sans-serif; padding: 16px;">Preparing PDF, please wait...</p>');
+        printWindow.document.close();
+
+        const url = pdfPreviewUrl || await generatePdfPreview();
+        if (!url) {
+            printWindow.close();
+            return;
+        }
+
+        printWindow.location.href = url;
+        printWindow.onload = () => {
+            printWindow.focus();
+            printWindow.print();
+        };
+    };
+
+    useEffect(() => {
+        if (!modalOpen || !selectedRequest) return;
+
+        if (isBudgetRequest(selectedRequest)) {
+            fetch(`/budget/details/${selectedRequest.id}`)
+                .then((res) => res.json())
+                .then((data) => {
+                    setBudgetDetails(data);
+                    if (data?.fund_cluster) {
+                        setBudgetApproval((prev) => ({ ...prev, fund_cluster: data.fund_cluster }));
+                    }
+                    if (head) {
+                        setBudgetApproval((prev) => ({
+                            ...prev,
+                            approved_by_name: `${head.first_name || ''} ${head.last_name || ''}`.trim(),
+                        }));
+                    }
+                })
+                .catch(() => setBudgetDetails(null));
+            return;
+        }
+
+        const formData = parseFormData(selectedRequest.form_data);
+        if (!formData) return;
+
+        generatePdfPreview();
+    }, [modalOpen, selectedRequest]);
+
+    useEffect(() => {
+        pdfUrlRef.current = pdfPreviewUrl;
+    }, [pdfPreviewUrl]);
+
+    useEffect(() => {
+        return () => {
+            if (pdfPreviewUrl) {
+                URL.revokeObjectURL(pdfPreviewUrl);
+            }
+        };
+    }, [pdfPreviewUrl]);
+
+    const handleApprove = async () => {
         if (!selectedRequest) return;
         
         setActionLoading(true);
-        router.post('/request/reject', { request_id: selectedRequest.id }, {
-            onSuccess: () => {
+        try {
+            const isProcurement = isProcurementRequest(selectedRequest);
+            const isBudget = isBudgetRequest(selectedRequest);
+            const endpoint = isBudget ? '/budget/approve' : (isProcurement ? '/procurement/approve' : '/request/approve');
+
+            const fallbackHeadName = head ? `${head.first_name || ''} ${head.last_name || ''}`.trim() : '';
+            const approvedName = budgetApproval.approved_by_name || fallbackHeadName;
+            const fundCluster = budgetApproval.fund_cluster || 'Regular Agency Fund';
+
+            const payload = isBudget
+                ? {
+                    request_id: selectedRequest.id,
+                    approved_by_name: approvedName,
+                    fund_cluster: fundCluster,
+                    notes: budgetApproval.notes,
+                }
+                : { request_id: selectedRequest.id };
+
+            if (isBudget && (!approvedName || !fundCluster)) {
+                setSuccessMessage('Please fill in Approved By name and Fund Cluster.');
+                setActionLoading(false);
+                return;
+            }
+            
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                },
+                body: JSON.stringify(payload),
+            });
+
+            let data = null;
+            try {
+                data = await response.json();
+            } catch (e) {
+                console.error('Failed to parse response:', e);
+                data = null;
+            }
+
+            console.log('Approval Response:', { status: response.status, data });
+
+            if (response.ok && (data?.success || data === null)) {
+                setSuccessMessage('Request approved successfully.');
                 setActionLoading(false);
                 closeModal();
-                // Reload page to reflect changes
-                window.location.reload();
-            },
-            onError: () => {
+                setTimeout(() => {
+                    window.location.reload();
+                }, 2000);
+            } else {
+                const errorMessage = data?.error || data?.message || `Error approving request (Status: ${response.status})`;
+                console.error('Approval Error:', errorMessage);
+                setSuccessMessage(errorMessage);
                 setActionLoading(false);
-                alert('Error rejecting request');
             }
-        });
+        } catch (error) {
+            console.error('Error approving request:', error);
+            setSuccessMessage('Error approving request: ' + error.message);
+            setActionLoading(false);
+        }
+    };
+
+    const handleReject = async () => {
+        if (!selectedRequest) return;
+        
+        setActionLoading(true);
+        try {
+            const isProcurement = isProcurementRequest(selectedRequest);
+            const isBudget = isBudgetRequest(selectedRequest);
+            const endpoint = isBudget ? '/budget/reject' : (isProcurement ? '/procurement/reject' : '/request/reject');
+
+            const payload = isBudget
+                ? { request_id: selectedRequest.id, reason: budgetRejectReason || 'Declined' }
+                : { request_id: selectedRequest.id };
+            
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                },
+                body: JSON.stringify(payload),
+            });
+
+            const data = await response.json();
+            
+            if (response.ok && (data?.success || data === null)) {
+                setSuccessMessage('Request declined successfully.');
+                setActionLoading(false);
+                closeModal();
+                setTimeout(() => {
+                    window.location.reload();
+                }, 2000);
+            } else {
+                setSuccessMessage('Error rejecting request');
+                setActionLoading(false);
+            }
+        } catch (error) {
+            console.error('Error rejecting request:', error);
+            setSuccessMessage('Error rejecting request');
+            setActionLoading(false);
+        }
     };
 
     const formatDate = (dateString) => {
@@ -87,9 +380,25 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
     };
 
+    const selectedFormData = selectedRequest ? parseFormData(selectedRequest.form_data) : null;
+    const underlineStyle = {
+        display: 'inline-block',
+        borderBottom: '1px solid #000',
+        padding: '0 2px 3px',
+        lineHeight: '1.4',
+        verticalAlign: 'baseline',
+    };
+
     return (
         <>
             <Head title="Requests" />
+            
+            {/* Success Toast Notification */}
+            {successMessage && (
+                <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-500 text-white px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000] animate-pulse">
+                    {successMessage}
+                </div>
+            )}
             
             <div className="min-h-screen" style={{ backgroundColor: '#091538' }}>
                 {/* Back Arrow Button */}
@@ -140,15 +449,26 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                 >
                                     Approved ({approvedRequests.length})
                                 </button>
+                                <button
+                                    onClick={() => { setCurrentTab('rejected'); setCurrentPage(1); }}
+                                    className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all ${
+                                        currentTab === 'rejected'
+                                            ? 'bg-[#091538] text-white'
+                                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                    }`}
+                                >
+                                    Rejected ({rejectedRequests.length})
+                                </button>
                             </div>
 
                             {/* Table Headers */}
                             <div className="mb-8">
-                                <div className="grid grid-cols-5 gap-4 mb-6">
+                                <div className="grid grid-cols-6 gap-4 mb-6">
                                     <div className="font-black italic text-gray-900">EMPLOYEE</div>
                                     <div className="font-black italic text-gray-900">TYPE</div>
                                     <div className="font-black italic text-gray-900">DEPARTMENT</div>
                                     <div className="font-black italic text-gray-900">DATE SUBMITTED</div>
+                                    <div className="font-black italic text-gray-900">CONTROL NUMBER</div>
                                     <div className="font-black italic text-gray-900">ACTION</div>
                                 </div>
                             </div>
@@ -157,15 +477,22 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                             <div className="space-y-4 max-h-96 overflow-y-auto border-b border-gray-200 mb-4">
                                 {getPaginatedData(allRequests, currentPage).length > 0 ? (
                                     getPaginatedData(allRequests, currentPage).map((row) => (
-                                        <div key={row.id} className="grid grid-cols-5 gap-4 py-4 border-b border-gray-300">
+                                        <div key={row.id} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300">
                                             <div className="text-gray-700 font-medium">{row.first_name} {row.last_name}</div>
                                             <div className="text-gray-700">{row.form_type}</div>
                                             <div className="text-gray-700">{row.department}</div>
                                             <div className="text-gray-700">{formatDate(row.submitted_at)}</div>
+                                            <div className="text-gray-700 font-semibold">
+                                                {isProcurementRequest(row)
+                                                    ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : 'N/A'))
+                                                    : (row.form_type === 'Budget PCV'
+                                                        ? (row.status === 'approved' ? (row.pcv_no || 'Pending Code') : 'N/A')
+                                                        : (row.request_code || (row.status === 'approved' ? 'Pending Code' : 'N/A')))}
+                                            </div>
                                             <div>
                                                 <button 
                                                     onClick={() => openModal(row)}
-                                                    className="text-blue-600 hover:text-blue-800 font-medium underline"
+                                                    className="bg-[#091538] text-white font-bold px-4 py-1 rounded-lg hover:opacity-90 transition"
                                                 >
                                                     View
                                                 </button>
@@ -247,6 +574,337 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                             {/* Modal Body */}
                             {selectedRequest && (
                                 <div className="p-8">
+                                    {/* Check if this is a Budget PCV */}
+                                    {isBudgetRequest(selectedRequest) ? (
+                                        <div className="space-y-6">
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Request ID</label>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">#{selectedRequest.id}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Status</label>
+                                                    <p className={`text-lg font-bold mt-2 px-4 py-2 rounded-full inline-block ${
+                                                        selectedRequest.status === 'submitted' ? 'bg-yellow-100 text-yellow-800' :
+                                                        selectedRequest.status === 'approved' ? 'bg-green-100 text-green-800' :
+                                                        'bg-red-100 text-red-800'
+                                                    }`}>
+                                                        {selectedRequest.status.charAt(0).toUpperCase() + selectedRequest.status.slice(1)}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee</label>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Date Submitted</label>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">{formatDate(selectedRequest.submitted_at)}</p>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Department</label>
+                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.department || 'Budget'}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Payee/Office</label>
+                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.payee_office || ''}</p>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Address</label>
+                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.address || ''}</p>
+                                                </div>
+                                                <div></div>
+                                            </div>
+
+                                            <div>
+                                                <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Particulars</label>
+                                                <div className="mt-2 space-y-2">
+                                                    {(budgetDetails?.particulars || []).map((item, idx) => (
+                                                        <div key={`part-${idx}`} className="text-sm text-gray-700">
+                                                            {item}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            <div>
+                                                <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Amounts</label>
+                                                <div className="mt-2 space-y-2">
+                                                    {(budgetDetails?.amounts || []).map((amt, idx) => (
+                                                        <div key={`amt-${idx}`} className="text-sm text-gray-700">
+                                                            {amt}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            {selectedRequest.status === 'submitted' && (
+                                                <div className="space-y-4 border-t border-gray-200 pt-4">
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Approved By Name</label>
+                                                        <input
+                                                            type="text"
+                                                            value={budgetApproval.approved_by_name}
+                                                            onChange={(e) => setBudgetApproval(prev => ({ ...prev, approved_by_name: e.target.value }))}
+                                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Fund Cluster</label>
+                                                        <select
+                                                            value={budgetApproval.fund_cluster}
+                                                            onChange={(e) => setBudgetApproval(prev => ({ ...prev, fund_cluster: e.target.value }))}
+                                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                        >
+                                                            <option value="Regular Agency Fund">Regular Agency Fund</option>
+                                                        </select>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Notes</label>
+                                                        <textarea
+                                                            value={budgetApproval.notes}
+                                                            onChange={(e) => setBudgetApproval(prev => ({ ...prev, notes: e.target.value }))}
+                                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                            rows={3}
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason</label>
+                                                        <textarea
+                                                            value={budgetRejectReason}
+                                                            onChange={(e) => setBudgetRejectReason(e.target.value)}
+                                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                            rows={2}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {selectedRequest.status === 'submitted' && (
+                                                <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                    <button
+                                                        onClick={closeModal}
+                                                        className="flex-1 bg-gray-500 text-white font-black py-3 rounded-lg hover:bg-gray-600 transition-all uppercase tracking-widest"
+                                                        disabled={actionLoading}
+                                                    >
+                                                        Cancel
+                                                    </button>
+                                                    <button
+                                                        onClick={handleReject}
+                                                        className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                        disabled={actionLoading}
+                                                    >
+                                                        {actionLoading ? 'Processing...' : 'Decline'}
+                                                    </button>
+                                                    <button
+                                                        onClick={handleApprove}
+                                                        className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                        disabled={actionLoading}
+                                                    >
+                                                        {actionLoading ? 'Processing...' : 'Approve'}
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            {selectedRequest.status !== 'submitted' && (
+                                                <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                    <button
+                                                        onClick={closeModal}
+                                                        className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                    >
+                                                        Close
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : isProcurementRequest(selectedRequest) ? (
+                                        // Procurement Request Display
+                                        (() => {
+                                            const procurementData = getProcurementFormData(selectedRequest);
+                                            return (
+                                                <div className="space-y-6">
+                                                    {/* Request ID and Status */}
+                                                    <div className="grid grid-cols-2 gap-6">
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Request ID</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">#{selectedRequest.id}</p>
+                                                        </div>
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Status</label>
+                                                            <p className={`text-lg font-bold mt-2 px-4 py-2 rounded-full inline-block ${
+                                                                selectedRequest.status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
+                                                                selectedRequest.status === 'approved' ? 'bg-green-100 text-green-800' :
+                                                                'bg-purple-100 text-purple-800'
+                                                            }`}>
+                                                                {selectedRequest.status.charAt(0).toUpperCase() + selectedRequest.status.slice(1)}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Employee Info */}
+                                                    <div className="grid grid-cols-2 gap-6">
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
+                                                        </div>
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Date</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{procurementData?.request_date || ''}</p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="grid grid-cols-2 gap-6">
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Department</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{procurementData?.department || ''}</p>
+                                                        </div>
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Section</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{procurementData?.section || ''}</p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">PR Number</label>
+                                                        <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.pr_number || 'Pending'}</p>
+                                                    </div>
+
+                                                    {/* Purpose */}
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Purpose</label>
+                                                        <p className="text-base text-gray-700 mt-2 leading-relaxed bg-gray-50 p-4 rounded-lg">{procurementData?.purpose || ''}</p>
+                                                    </div>
+
+                                                    {/* Items Table */}
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest mb-3 block">Items</label>
+                                                        <div className="overflow-x-auto">
+                                                            <table className="w-full border border-gray-300 text-sm">
+                                                                <thead>
+                                                                    <tr className="bg-gray-100">
+                                                                        <th className="border border-gray-300 p-3 text-left">Stock No.</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Unit</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Description</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Qty</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Unit Cost</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Total</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {procurementData?.items?.map((item, idx) => (
+                                                                        <tr key={idx}>
+                                                                            <td className="border border-gray-300 p-3">{item.stockNo}</td>
+                                                                            <td className="border border-gray-300 p-3">{item.unit}</td>
+                                                                            <td className="border border-gray-300 p-3">{item.description}</td>
+                                                                            <td className="border border-gray-300 p-3">{item.quantity}</td>
+                                                                            <td className="border border-gray-300 p-3">{item.unitCost}</td>
+                                                                            <td className="border border-gray-300 p-3">{item.totalCost}</td>
+                                                                        </tr>
+                                                                    ))}
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Action Buttons for Procurement */}
+                                                    {selectedRequest.status === 'pending' && (
+                                                        <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                            <button 
+                                                                onClick={closeModal}
+                                                                className="flex-1 bg-gray-500 text-white font-black py-3 rounded-lg hover:bg-gray-600 transition-all uppercase tracking-widest"
+                                                                disabled={actionLoading}
+                                                            >
+                                                                Cancel
+                                                            </button>
+                                                            <button 
+                                                                onClick={handleReject}
+                                                                className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                                disabled={actionLoading}
+                                                            >
+                                                                {actionLoading ? 'Processing...' : 'Decline'}
+                                                            </button>
+                                                            <button 
+                                                                onClick={handleApprove}
+                                                                className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                                disabled={actionLoading}
+                                                            >
+                                                                {actionLoading ? 'Processing...' : 'Approve'}
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                    {selectedRequest.status === 'approved' && (
+                                                        <div className="flex flex-col gap-4 pt-6 border-t border-gray-200">
+                                                            <div className="flex gap-4">
+                                                                <button 
+                                                                    onClick={closeModal}
+                                                                    className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                                >
+                                                                    Close
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={handlePrintPdf}
+                                                                    className="flex-1 bg-gray-600 text-white font-black py-3 rounded-lg hover:bg-gray-700 transition-all uppercase tracking-widest"
+                                                                >
+                                                                    Print PDF
+                                                                </button>
+                                                                <a
+                                                                    href={pdfPreviewUrl || '#'}
+                                                                    download={pdfPreviewUrl ? `pr-${selectedRequest.id}.pdf` : undefined}
+                                                                    className={`flex-1 text-center font-black py-3 rounded-lg uppercase tracking-widest transition-all ${pdfPreviewUrl ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-green-300 text-white'} ${pdfLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                                                    onClick={async (e) => {
+                                                                        if (pdfLoading) {
+                                                                            e.preventDefault();
+                                                                            return;
+                                                                        }
+                                                                        if (!pdfPreviewUrl) {
+                                                                            e.preventDefault();
+                                                                            const url = await generatePdfPreview();
+                                                                            if (url) {
+                                                                                const link = document.createElement('a');
+                                                                                link.href = url;
+                                                                                link.download = `pr-${selectedRequest.id}.pdf`;
+                                                                                document.body.appendChild(link);
+                                                                                link.click();
+                                                                                link.remove();
+                                                                            }
+                                                                        }
+                                                                    }}
+                                                                >
+                                                                    {pdfLoading ? 'Preparing...' : 'Download PDF'}
+                                                                </a>
+                                                            </div>
+                                                            {!pdfPreviewUrl && (
+                                                                <p className="text-xs text-gray-500">Generate the PDF preview first to enable download/print.</p>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                    {selectedRequest.status === 'rejected' && (
+                                                        <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                            <button 
+                                                                onClick={closeModal}
+                                                                className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                            >
+                                                                Close
+                                                            </button>
+                                                            <div className="flex-1 bg-red-100 text-red-800 font-black py-3 rounded-lg uppercase tracking-widest flex items-center justify-center">
+                                                                Rejected - No Actions Available
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()
+                                    ) : (
+                                        // HR Request Display (original)
                                     <div className="space-y-6">
                                         {/* Request ID and Status */}
                                         <div className="grid grid-cols-2 gap-6">
@@ -297,17 +955,164 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                             <p className="text-base text-gray-700 mt-2 leading-relaxed">{selectedRequest.description || 'HR Document Request'}</p>
                                         </div>
 
-                                        {/* Form Data if available */}
-                                        {selectedRequest.form_data && (
-                                            <div className="bg-gray-50 p-4 rounded-lg">
-                                                <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Form Data</label>
-                                                <pre className="text-xs text-gray-700 mt-2 overflow-auto max-h-40">
-                                                    {JSON.stringify(JSON.parse(selectedRequest.form_data), null, 2)}
-                                                </pre>
+                                        {/* Filled-out Document Preview */}
+                                        {selectedFormData ? (
+                                            <div className="bg-gray-100 p-4 rounded-lg overflow-y-auto flex items-center justify-center">
+                                                <div ref={documentRef} className="bg-white p-6" style={{ width: '8.5in', minHeight: '11in', fontSize: '11px', lineHeight: '1.4' }}>
+                                                    {/* Header with Logos */}
+                                                    <div className="flex items-center gap-2 mb-3">
+                                                        <img src="/images/tnf.png" alt="Logo 1" style={{ height: '55px', width: '55px', objectFit: 'contain' }} />
+                                                        <img src="/images/bp.png" alt="Logo 2" style={{ height: '45px', width: '45px', objectFit: 'contain' }} />
+                                                    </div>
+
+                                                    {/* Document Title */}
+                                                    <div className="text-right mb-1" style={{ fontSize: '10px' }}>
+                                                        <p className="font-semibold">{selectedRequest.request_code || 'DMW-HRMO-PERSONNEL-A-RQST-25-01-000_'}</p>
+                                                    </div>
+                                                    <div className="text-center mb-1">
+                                                        <h3 className="font-bold">DOCUMENT REQUEST FORM</h3>
+                                                    </div>
+                                                    <div className="text-right mb-4" style={{ fontSize: '10px' }}>
+                                                        <p>Date: <span style={{ ...underlineStyle, minWidth: '80px', textAlign: 'center', marginLeft: '5px' }}>{selectedFormData.date || ''}</span></p>
+                                                    </div>
+
+                                                    {/* Header Info */}
+                                                    <div className="mb-3" style={{ fontSize: '9px', lineHeight: '1.3' }}>
+                                                        <p>Human Resource Management Office</p>
+                                                        <p>Finance and Administrative Division</p>
+                                                        <p>Department of Migrant Workers</p>
+                                                        <p>Regional Office 10</p>
+                                                    </div>
+
+                                                    {/* Request Section */}
+                                                    <div className="mb-3">
+                                                        <p className="mb-1" style={{ fontSize: '10px' }}>May I request for issuance of:</p>
+                                                        <div className="ml-4" style={{ fontSize: '9px' }}>
+                                                            <div className="flex items-center gap-2 mb-1">
+                                                                <input type="checkbox" checked={selectedFormData.documents?.serviceRecord || false} readOnly style={{ width: '12px', height: '12px' }} />
+                                                                <span>Service Record</span>
+                                                            </div>
+                                                            <div className="flex items-center gap-2 mb-1">
+                                                                <input type="checkbox" checked={selectedFormData.documents?.certificateOfEmployment || false} readOnly style={{ width: '12px', height: '12px' }} />
+                                                                <span>Certificate of Employment</span>
+                                                            </div>
+                                                            <div className="flex items-center gap-2 mb-1">
+                                                                <input type="checkbox" checked={selectedFormData.documents?.certificateOfLeaveWithoutPay || false} readOnly style={{ width: '12px', height: '12px' }} />
+                                                                <span>Certificate of Leave without Pay</span>
+                                                            </div>
+                                                            <div className="flex items-center gap-2 mb-1">
+                                                                <input type="checkbox" checked={selectedFormData.documents?.certificateOfLeaveCredits || false} readOnly style={{ width: '12px', height: '12px' }} />
+                                                                <span>Certificate of Leave Credits</span>
+                                                            </div>
+                                                            <div className="flex items-center gap-2 mb-1">
+                                                                <input type="checkbox" checked={selectedFormData.documents?.clearanceCertificate || false} readOnly style={{ width: '12px', height: '12px' }} />
+                                                                <span>Duly Accomplished Office Clearance Certificate Form</span>
+                                                            </div>
+                                                            <div className="flex items-center gap-2">
+                                                                <input type="checkbox" checked={!!selectedFormData.documents?.othersSpecify} readOnly style={{ width: '12px', height: '12px' }} />
+                                                                <span>Others (please specify): <span style={{ ...underlineStyle, minWidth: '140px', marginLeft: '5px' }}>{selectedFormData.documents?.othersSpecify || ''}</span></span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Purpose */}
+                                                    <div className="mb-3" style={{ fontSize: '10px' }}>
+                                                        <p>Purpose: <span style={{ ...underlineStyle, minWidth: '300px', marginLeft: '5px' }}>{selectedFormData.purpose || ''}</span></p>
+                                                    </div>
+
+                                                    {/* Additional Information */}
+                                                    <div className="mb-3">
+                                                        <p className="mb-1" style={{ fontSize: '10px' }}>Additional Information (if requested):</p>
+                                                        <div className="ml-4" style={{ fontSize: '9px' }}>
+                                                            <div className="flex items-center gap-2 mb-1">
+                                                                <input type="checkbox" checked={selectedFormData.additionalInfo?.salaryCost || false} readOnly style={{ width: '12px', height: '12px' }} />
+                                                                <span>Salary/Cost of Service</span>
+                                                            </div>
+                                                            <div className="flex items-center gap-2 mb-1">
+                                                                <input type="checkbox" checked={selectedFormData.additionalInfo?.serviceGaps || false} readOnly style={{ width: '12px', height: '12px' }} />
+                                                                <span>Service/Contract Gaps (if any)</span>
+                                                            </div>
+                                                            <div className="flex items-center gap-2">
+                                                                <input type="checkbox" checked={!!selectedFormData.additionalInfo?.othersSpecify} readOnly style={{ width: '12px', height: '12px' }} />
+                                                                <span>Others (please specify): <span style={{ ...underlineStyle, minWidth: '140px', marginLeft: '5px' }}>{selectedFormData.additionalInfo?.othersSpecify || ''}</span></span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Contact and Signature */}
+                                                    <div className="mb-4" style={{ fontSize: '10px' }}>
+                                                        <div className="flex justify-between items-start">
+                                                            <div>
+                                                                <p>Contact no.: <span style={{ ...underlineStyle, minWidth: '80px', marginLeft: '5px' }}>{selectedFormData.contactNo || ''}</span></p>
+                                                            </div>
+                                                            <div className="text-center" style={{ width: '200px' }}>
+                                                                {selectedRequest.e_signature && (
+                                                                    <div className="mb-1" style={{ height: '50px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                                        <img 
+                                                                            src={selectedRequest.e_signature.startsWith('http') || selectedRequest.e_signature.startsWith('/') ? selectedRequest.e_signature : `/${selectedRequest.e_signature}`} 
+                                                                            alt="Signature" 
+                                                                            style={{ width: '160px', height: '45px', objectFit: 'contain' }}
+                                                                        />
+                                                                    </div>
+                                                                )}
+                                                                <p style={{ ...underlineStyle, minWidth: '140px', display: 'block', marginBottom: '2px' }}>{selectedFormData.signatureName || ''}</p>
+                                                                <p style={{ fontSize: '9px' }}>Signature over Printed Name</p>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Separator */}
+                                                    <div className="my-2">
+                                                        <div style={{ borderBottom: '1px solid #000' }}></div>
+                                                    </div>
+
+                                                    {/* Validation Section */}
+                                                    <div className="mb-3">
+                                                        <p className="font-bold text-center mb-2" style={{ fontSize: '9px' }}>PLEASE FILL-OUT COMPLETELY FOR VALIDATION PURPOSES.</p>
+                                                        
+                                                        <div style={{ fontSize: '9px' }}>
+                                                            <div className="mb-2">
+                                                                <p className="mb-1">NAME:</p>
+                                                                <div className="flex gap-2">
+                                                                    <div className="flex-1 text-center">
+                                                                        <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{selectedFormData.firstName || ''}</p>
+                                                                        <p style={{ fontSize: '7px', marginTop: '2px' }}>(FIRST NAME)</p>
+                                                                    </div>
+                                                                    <div className="flex-1 text-center">
+                                                                        <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{selectedFormData.middleName || ''}</p>
+                                                                        <p style={{ fontSize: '7px', marginTop: '2px' }}>(MIDDLE NAME)</p>
+                                                                    </div>
+                                                                    <div className="flex-1 text-center">
+                                                                        <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{selectedFormData.familyName || ''}</p>
+                                                                        <p style={{ fontSize: '7px', marginTop: '2px' }}>(FAMILY NAME)</p>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="flex gap-3 mb-2">
+                                                                <div className="flex-1">
+                                                                    <p>DATE OF BIRTH: <span style={{ ...underlineStyle, minWidth: '100px', marginLeft: '5px' }}>{selectedFormData.dateOfBirth || ''}</span></p>
+                                                                </div>
+                                                                <div className="flex-1">
+                                                                    <p>PLACE OF BIRTH: <span style={{ ...underlineStyle, minWidth: '100px', marginLeft: '5px' }}>{selectedFormData.placeOfBirth || ''}</span></p>
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="mb-2">
+                                                                <p>EMAIL ADDRESS: <span style={{ ...underlineStyle, minWidth: '200px', marginLeft: '5px' }}>{selectedFormData.emailAddress || ''}</span></p>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div className="bg-yellow-50 p-4 rounded-lg">
+                                                <p className="text-xs uppercase font-black text-yellow-700 tracking-widest">No Form Data</p>
+                                                <p className="text-sm text-yellow-700 mt-2">This request does not include a filled-out document.</p>
                                             </div>
                                         )}
 
-                                        {/* Action Buttons */}
+                                        {/* Action Buttons for HR Requests */}
                                         {selectedRequest.status === 'pending' && (
                                             <div className="flex gap-4 pt-6 border-t border-gray-200">
                                                 <button 
@@ -333,17 +1138,68 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </button>
                                             </div>
                                         )}
-                                        {selectedRequest.status !== 'pending' && (
+                                        {selectedRequest.status === 'approved' && (
+                                            <div className="flex flex-col gap-4 pt-6 border-t border-gray-200">
+                                                <div className="flex gap-4">
+                                                    <button 
+                                                        onClick={closeModal}
+                                                        className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                    >
+                                                        Close
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handlePrintPdf}
+                                                        className="flex-1 bg-gray-600 text-white font-black py-3 rounded-lg hover:bg-gray-700 transition-all uppercase tracking-widest"
+                                                    >
+                                                        Print PDF
+                                                    </button>
+                                                    <a
+                                                        href={pdfPreviewUrl || '#'}
+                                                        download={pdfPreviewUrl ? `request-${selectedRequest.id}.pdf` : undefined}
+                                                        className={`flex-1 text-center font-black py-3 rounded-lg uppercase tracking-widest transition-all ${pdfPreviewUrl ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-green-300 text-white'} ${pdfLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                                        onClick={async (e) => {
+                                                            if (pdfLoading) {
+                                                                e.preventDefault();
+                                                                return;
+                                                            }
+                                                            if (!pdfPreviewUrl) {
+                                                                e.preventDefault();
+                                                                const url = await generatePdfPreview();
+                                                                if (url) {
+                                                                    const link = document.createElement('a');
+                                                                    link.href = url;
+                                                                    link.download = `request-${selectedRequest.id}.pdf`;
+                                                                    document.body.appendChild(link);
+                                                                    link.click();
+                                                                    link.remove();
+                                                                }
+                                                            }
+                                                        }}
+                                                    >
+                                                        {pdfLoading ? 'Preparing...' : 'Download PDF'}
+                                                    </a>
+                                                </div>
+                                                {!pdfPreviewUrl && (
+                                                    <p className="text-xs text-gray-500">Generate the PDF preview first to enable download/print.</p>
+                                                )}
+                                            </div>
+                                        )}
+                                        {selectedRequest.status === 'rejected' && (
                                             <div className="flex gap-4 pt-6 border-t border-gray-200">
                                                 <button 
                                                     onClick={closeModal}
-                                                    className="w-full bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                    className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
                                                 >
                                                     Close
                                                 </button>
+                                                <div className="flex-1 bg-red-100 text-red-800 font-black py-3 rounded-lg uppercase tracking-widest flex items-center justify-center">
+                                                    Rejected - No Actions Available
+                                                </div>
                                             </div>
                                         )}
                                     </div>
+                                    )}
                                 </div>
                             )}
                         </div>

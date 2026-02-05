@@ -2,7 +2,19 @@ import React, { useState, useMemo } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import Header from '../Components/Header';
 
-export default function ReviewLog({ head }) {
+export default function ReviewLog({ head, reviewLogData = [] }) {
+    // Map form names by department
+    const formsByDepartment = {
+        'Human Resources': ['Employee Request'],
+        'Procurement': ['Procurement Request', 'PO Form'],
+        'Supplies': ['Requisition and Issue Slip'],
+        'Budget': ['Budget Request', 'Fund Transfer'],
+        'Accounting': ['Accounting Document', 'Payment Voucher'],
+    };
+
+    // Get forms for this head's department
+    const departmentForms = formsByDepartment[head.department] || [];
+
     // State for filters
     const [actionTypeFilter, setActionTypeFilter] = useState('');
     const [nameFilter, setNameFilter] = useState('');
@@ -10,18 +22,6 @@ export default function ReviewLog({ head }) {
     const [endDate, setEndDate] = useState('');
     const [filteredSuggestions, setFilteredSuggestions] = useState([]);
     const [showNameSuggestions, setShowNameSuggestions] = useState(false);
-
-    // Sample data
-    const reviewLogData = [
-        { id: 1, requestee: 'John Doe', dateFiled: '2026-01-15', status: 'Pending', receivedBy: 'Maria Santos', receivedFrom: 'HR Department' },
-        { id: 2, requestee: 'Jane Smith', dateFiled: '2026-01-20', status: 'Approved', receivedBy: 'Carlos Luna', receivedFrom: 'Accounting' },
-        { id: 3, requestee: 'Michael Johnson', dateFiled: '2026-01-10', status: 'Cancelled', receivedBy: 'Ana Garcia', receivedFrom: 'Budgeting' },
-        { id: 4, requestee: 'Sarah Williams', dateFiled: '2026-01-25', status: 'Pending', receivedBy: 'Juan Dela Cruz', receivedFrom: 'Procurement' },
-        { id: 5, requestee: 'Robert Brown', dateFiled: '2026-01-05', status: 'Approved', receivedBy: 'Maria Santos', receivedFrom: 'Supplies' },
-        { id: 6, requestee: 'Emma Davis', dateFiled: '2026-01-18', status: 'Pending', receivedBy: 'Carlos Luna', receivedFrom: 'Reports' },
-        { id: 7, requestee: 'David Wilson', dateFiled: '2026-01-22', status: 'Approved', receivedBy: 'Ana Garcia', receivedFrom: 'HR Department' },
-        { id: 8, requestee: 'Lisa Anderson', dateFiled: '2026-01-12', status: 'Cancelled', receivedBy: 'Juan Dela Cruz', receivedFrom: 'Accounting' },
-    ];
 
     // Get unique requestee names for search dropdown
     const uniqueRequestees = [...new Set(reviewLogData.map(item => item.requestee))];
@@ -74,7 +74,34 @@ export default function ReviewLog({ head }) {
 
             return true;
         });
-    }, [actionTypeFilter, nameFilter, startDate, endDate]);
+    }, [actionTypeFilter, nameFilter, startDate, endDate, reviewLogData]);
+
+    // Helper function to get status badge color
+    const getStatusColor = (status) => {
+        const statusLower = status.toLowerCase();
+        switch (statusLower) {
+            case 'approved':
+                return 'bg-green-100 text-green-800';
+            case 'pending':
+                return 'bg-yellow-100 text-yellow-800';
+            case 'rejected':
+            case 'cancelled':
+                return 'bg-red-100 text-red-800';
+            case 'completed':
+                return 'bg-blue-100 text-blue-800';
+            default:
+                return 'bg-gray-100 text-gray-800';
+        }
+    };
+
+    // Clear all filters
+    const clearFilters = () => {
+        setActionTypeFilter('');
+        setNameFilter('');
+        setStartDate('');
+        setEndDate('');
+        setShowNameSuggestions(false);
+    };
 
     return (
         <>
@@ -103,25 +130,36 @@ export default function ReviewLog({ head }) {
                     <div className="max-w-7xl mx-auto">
                         {/* Title Section with Form Buttons */}
                         <div className="mb-8 flex items-center justify-between">
-                            <h1 className="text-white text-2xl font-bold">Review Log</h1>
-                            <div className="flex gap-4">
-                                <button className="bg-white text-black px-6 py-2 rounded-full font-bold hover:opacity-80 transition">
-                                    FORM
-                                </button>
-                                <button className="bg-white text-black px-6 py-2 rounded-full font-bold hover:opacity-80 transition">
-                                    FORM
-                                </button>
-                                <button className="bg-white text-black px-6 py-2 rounded-full font-bold hover:opacity-80 transition">
-                                    FORM
-                                </button>
-                                <button className="bg-white text-black px-6 py-2 rounded-full font-bold hover:opacity-80 transition">
-                                    FORM
-                                </button>
+                            <div>
+                                <h1 className="text-white text-2xl font-bold">Review Log</h1>
+                                {head.department && (
+                                    <p className="text-gray-300 text-sm mt-1">
+                                        Showing records for: <span className="font-semibold text-white">{head.department}</span> Department
+                                    </p>
+                                )}
                             </div>
+                            {departmentForms.length > 1 && (
+                                <div className="flex gap-4">
+                                    {departmentForms.map((form, idx) => (
+                                        <button 
+                                            key={idx} 
+                                            className="bg-white text-black px-6 py-2 rounded-full font-bold hover:opacity-80 transition whitespace-nowrap"
+                                            title={form}
+                                        >
+                                            {form.length > 15 ? form.substring(0, 15) + '...' : form}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
                         {/* White Content Box */}
                         <div className="bg-white rounded-3xl p-8">
+                            {/* Results Count */}
+                            <div className="mb-4 text-sm text-gray-600">
+                                Showing <span className="font-bold text-[#091538]">{filteredData.length}</span> of <span className="font-bold">{reviewLogData.length}</span> records
+                            </div>
+                            
                             {/* Table Headers */}
                             <div className="mb-8">
                                 <div className="grid grid-cols-5 gap-4 mb-6">
@@ -138,24 +176,38 @@ export default function ReviewLog({ head }) {
                             <div className="mb-8 space-y-4 max-h-96 overflow-y-auto">
                                 {filteredData.length > 0 ? (
                                     filteredData.map((row) => (
-                                        <div key={row.id} className="grid grid-cols-5 gap-4 py-3 border-b border-gray-300">
-                                            <div className="text-gray-700">{row.requestee}</div>
+                                        <div key={row.id} className="grid grid-cols-5 gap-4 py-3 border-b border-gray-300 hover:bg-gray-50 transition-colors">
+                                            <div className="text-gray-700 font-medium">{row.requestee}</div>
                                             <div className="text-gray-700">{row.dateFiled}</div>
-                                            <div className="text-gray-700">{row.status}</div>
+                                            <div>
+                                                <span className={`px-3 py-1 rounded-full text-xs font-semibold ${getStatusColor(row.status)}`}>
+                                                    {row.status}
+                                                </span>
+                                            </div>
                                             <div className="text-gray-700">{row.receivedBy}</div>
                                             <div className="text-gray-700">{row.receivedFrom}</div>
                                         </div>
                                     ))
                                 ) : (
                                     <div className="text-center text-gray-500 py-8">
-                                        No records found
+                                        {reviewLogData.length === 0 ? (
+                                            <div>
+                                                <p className="text-lg font-semibold mb-2">No records in the system</p>
+                                                <p className="text-sm">There are currently no requests in the database.</p>
+                                            </div>
+                                        ) : (
+                                            <div>
+                                                <p className="text-lg font-semibold mb-2">No matching records</p>
+                                                <p className="text-sm">Try adjusting your filters to see more results.</p>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>
 
                             {/* Filters Section */}
                             <div className="border-t-2 border-gray-400 pt-6">
-                                <div className="grid grid-cols-3 gap-6">
+                                <div className="grid grid-cols-3 gap-6 mb-4">
                                     {/* Action Type Filter */}
                                     <div>
                                         <label className="block text-sm font-bold italic text-gray-800 mb-2">
@@ -169,6 +221,8 @@ export default function ReviewLog({ head }) {
                                             <option value="">All Types</option>
                                             <option value="pending">Pending</option>
                                             <option value="approved">Approved</option>
+                                            <option value="rejected">Rejected</option>
+                                            <option value="completed">Completed</option>
                                             <option value="cancelled">Cancelled</option>
                                         </select>
                                     </div>
@@ -222,6 +276,16 @@ export default function ReviewLog({ head }) {
                                             />
                                         </div>
                                     </div>
+                                </div>
+                                
+                                {/* Clear Filters Button */}
+                                <div className="flex justify-end">
+                                    <button
+                                        onClick={clearFilters}
+                                        className="bg-[#091538] text-white px-6 py-2 rounded-lg font-bold hover:opacity-90 transition-all uppercase tracking-widest text-sm"
+                                    >
+                                        Clear Filters
+                                    </button>
                                 </div>
                             </div>
                         </div>
