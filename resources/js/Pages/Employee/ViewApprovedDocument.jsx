@@ -38,7 +38,7 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                     unreadNotifications={unreadNotifications}
                 />
 
-                <main className="max-w-6xl mx-auto mt-6 px-8 py-10">
+                <main className="w-full px-8 py-10">
                     <Link
                         href="/employee_dashboard"
                         className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"

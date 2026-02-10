@@ -1,6 +1,7 @@
 import React from 'react';
 import { Head, useForm, usePage } from '@inertiajs/react';
 import Header from '../Components/Header';
+import DesignationDropdown from '../Components/DesignationDropdown';
 
 export default function RegisterHead() {
     const [showBack, setShowBack] = React.useState(true);
@@ -9,6 +10,7 @@ export default function RegisterHead() {
         first_name: '',
         last_name: '',
         department: '',
+        designation_id: '',
         email: '',
         password: '',
         password_confirmation: '',
@@ -96,6 +98,16 @@ export default function RegisterHead() {
                             ))}
                         </select>
                         {errors.department && <p className="text-red-500 text-sm mt-1">{errors.department}</p>}
+
+                        <div>
+                            <label className="block text-sm font-semibold text-gray-700 mb-2">Designation</label>
+                            <DesignationDropdown 
+                                value={data.designation_id}
+                                onChange={(id) => setData('designation_id', id)}
+                                placeholder="Select designation..."
+                            />
+                            {errors.designation_id && <p className="text-red-500 text-sm mt-1">{errors.designation_id}</p>}
+                        </div>
 
                         <input 
                             type="email" 

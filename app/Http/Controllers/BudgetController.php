@@ -119,18 +119,36 @@ class BudgetController extends Controller
                 ->where('id', $validated['request_id'])
                 ->first();
 
-            // Generate PCV No. based on approved count only
-            $approvedCount = DB::table('budget_requests')->where('status', 'approved')->count();
-            $pcvNo = 'PCV-' . date('Y') . '-' . str_pad($approvedCount + 1, 5, '0', STR_PAD_LEFT);
+            // Generate PCV No. with format: PCV-CCCC-YYYY-MM-SSSS
+            // PCV = Prefix
+            // CCCC = Petty Cash Custodian Code (Responsibility Center Code)
+            // YYYY = Year
+            // MM = Month
+            // SSSS = Serial number (incremented for each month-year combination)
+            $custodianCode = substr($budgetRequest->responsibility_center_code, -4); // Last 4 digits
+            $year = date('Y');
+            $month = date('m');
+            
+            // Count ALL budget requests (regardless of status) for this custodian in this month-year to generate serial number
+            // This prevents duplicate PCV numbers
+            $monthlyCount = DB::table('budget_requests')
+                ->where('responsibility_center_code', $budgetRequest->responsibility_center_code)
+                ->whereYear('created_at', $year)
+                ->whereMonth('created_at', $month)
+                ->whereNotNull('pcv_no')
+                ->where('pcv_no', '!=', 'PENDING%')
+                ->count();
+            
+            $serialNumber = str_pad($monthlyCount + 1, 4, '0', STR_PAD_LEFT);
+            $pcvNo = 'PCV-' . $custodianCode . '-' . $year . '-' . $month . '-' . $serialNumber;
 
             // Update budget request with approval details
+            // NOTE: Do NOT update approved_by_name and approved_by_position - these are filled in by the employee as the supervisor
             DB::table('budget_requests')
                 ->where('id', $validated['request_id'])
                 ->update([
                     'pcv_no' => $pcvNo,
                     'fund_cluster' => $validated['fund_cluster'],
-                    'approved_by_name' => $validated['approved_by_name'],
-                    'approved_by_position' => $validated['approved_by_position'] ?? '',
                     'status' => 'approved',
                     'approved_by_id' => $userId,
                     'approval_notes' => $validated['notes'],
@@ -141,7 +159,7 @@ class BudgetController extends Controller
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $budgetRequest->user_id,
-                'type' => 'budget_approved',
+                'type' => 'budget_request_approved',
                 'title' => 'PCV Approved',
                 'message' => 'Your PCV (Petty Cash Voucher) has been approved! You may now fill out Section II. PCV No: ' . $pcvNo,
                 'related_request_id' => $validated['request_id'],
@@ -194,7 +212,7 @@ class BudgetController extends Controller
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $budgetRequest->user_id,
-                'type' => 'budget_rejected',
+                'type' => 'budget_request_rejected',
                 'title' => 'PCV Rejected',
                 'message' => 'Your PCV (Petty Cash Voucher) request has been rejected. You may still fill out Section II. Reason: ' . $validated['reason'],
                 'related_request_id' => $validated['request_id'],
@@ -250,8 +268,28 @@ class BudgetController extends Controller
                     'or_invoice_no' => $validated['totalAmountPaidPerOR'],
                     'amount_refunded' => $validated['amountRefunded'],
                     'payee_date' => $validated['payeeDate'] ?? $budgetRequest->payee_date,
+                    'status' => 'liquidated',
                     'updated_at' => now(),
                 ]);
+
+            // Notify budget heads that liquidation has been submitted
+            $budgetHeads = DB::table('heads')
+                ->whereRaw('LOWER(department) IN (?, ?)', ['budget', 'budgeting'])
+                ->get();
+
+            foreach ($budgetHeads as $head) {
+                DB::table('notifications')->insert([
+                    'recipient_role' => 'head',
+                    'recipient_id' => $head->id,
+                    'type' => 'budget_liquidation_submitted',
+                    'title' => 'PCV Liquidation Submitted',
+                    'message' => 'Employee has submitted liquidation for PCV: ' . $budgetRequest->pcv_no,
+                    'related_request_id' => $validated['request_id'],
+                    'is_read' => false,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
 
             return redirect()->back()->with('success', 'Liquidation details submitted successfully.');
         } catch (\Exception $e) {
@@ -340,6 +378,46 @@ class BudgetController extends Controller
             ]);
         } catch (\Exception $e) {
             return response()->json(['error' => 'Failed to load request details: '.$e->getMessage()], 500);
+        }
+    }
+
+    // Get liquidations for head review
+    public function getLiquidations(Request $request)
+    {
+        try {
+            $userId = $request->session()->get('user_id');
+
+            // Get all liquidated budget requests with employee details
+            $liquidations = DB::table('budget_requests')
+                ->leftJoin('employees', 'budget_requests.user_id', '=', 'employees.id')
+                ->where('budget_requests.status', 'liquidated')
+                ->select(
+                    'budget_requests.id',
+                    'budget_requests.pcv_no',
+                    'budget_requests.user_id',
+                    'budget_requests.status',
+                    'budget_requests.created_at',
+                    'budget_requests.updated_at',
+                    'budget_requests.department',
+                    'employees.first_name',
+                    'employees.middle_name',
+                    'employees.last_name'
+                )
+                ->orderBy('budget_requests.updated_at', 'desc')
+                ->get();
+
+            $unreadCount = DB::table('notifications')
+                ->where('recipient_role', 'head')
+                ->where('recipient_id', $userId)
+                ->where('is_read', false)
+                ->count();
+
+            return Inertia::render('Head/BudgetLiquidations', [
+                'liquidations' => $liquidations,
+                'unreadNotifications' => $unreadCount,
+            ]);
+        } catch (\Exception $e) {
+            return redirect()->back()->with('error', 'Failed to load liquidations: '.$e->getMessage());
         }
     }
 }

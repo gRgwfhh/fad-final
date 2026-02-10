@@ -28,10 +28,16 @@ class ProcurementController extends Controller
             'approved_by' => 'nullable|array',
         ]);
 
-        // Get all procurement heads
+        // Get all procurement and supplies heads
         $procurementHeads = DB::table('heads')
             ->where('department', 'Procurement')
             ->get();
+        
+        $suppliesHeads = DB::table('heads')
+            ->where('department', 'Supplies')
+            ->get();
+        
+        $allHeads = $procurementHeads->concat($suppliesHeads);
 
         // Assign to first procurement head if available
         $assignedTo = $procurementHeads->first()->id ?? null;
@@ -64,8 +70,8 @@ class ProcurementController extends Controller
                 'updated_at' => now(),
             ]);
 
-            // Notify all procurement heads
-            foreach ($procurementHeads as $head) {
+            // Notify all procurement and supplies heads
+            foreach ($allHeads as $head) {
                 DB::table('notifications')->insert([
                     'recipient_role' => 'head',
                     'recipient_id' => $head->id,
@@ -115,7 +121,11 @@ class ProcurementController extends Controller
 
             \Log::info('Found procurement request', ['request' => $procurementRequest]);
 
-            // Generate PR number (format: R10-YYYY-MM-NNN)
+            // Get the head who approved this
+            $head = DB::table('heads')->where('id', $userId)->first();
+            $approverName = $head ? ($head->first_name . ' ' . $head->last_name) : 'Unknown';
+
+            // Generate PR number (format: R10-YYYY-MM-XXX)
             $approvedAt = now();
             $year = $approvedAt->format('Y');
             $month = $approvedAt->format('m');
@@ -141,6 +151,14 @@ class ProcurementController extends Controller
                 \Log::info('Generated new PR number', ['prNumber' => $prNumber]);
             }
 
+            // Update the form_data to include approvedBy information
+            $formData = json_decode($procurementRequest->form_data, true) ?? [];
+            $formData['approved_by'] = [
+                'printedName' => $approverName,
+                'designation' => $head->designation ?? 'Procurement Head',
+                'signature' => '',
+            ];
+
             // Update request status and assign PR number
             $updateResult = DB::table('procurement_requests')
                 ->where('id', $validated['request_id'])
@@ -149,6 +167,7 @@ class ProcurementController extends Controller
                     'pr_number' => $prNumber,
                     'approved_at' => $approvedAt,
                     'completed_at' => $approvedAt,
+                    'form_data' => json_encode($formData),
                     'updated_at' => now(),
                 ]);
 
@@ -192,9 +211,10 @@ class ProcurementController extends Controller
         try {
             $validated = $request->validate([
                 'request_id' => 'required|integer|exists:procurement_requests,id',
+                'reason' => 'required|string|min:5',
             ]);
         } catch (\Illuminate\Validation\ValidationException $e) {
-            return response()->json(['error' => 'Invalid request ID', 'details' => $e->errors()], 422);
+            return response()->json(['error' => 'Invalid request or reason too short', 'details' => $e->errors()], 422);
         }
 
         $procurementRequest = DB::table('procurement_requests')->where('id', $validated['request_id'])->first();
@@ -214,6 +234,7 @@ class ProcurementController extends Controller
                 ->where('id', $validated['request_id'])
                 ->update([
                     'status' => 'rejected',
+                    'rejection_reason' => $validated['reason'],
                     'completed_at' => now(),
                     'updated_at' => now(),
                 ]);
@@ -225,7 +246,7 @@ class ProcurementController extends Controller
                     'recipient_id' => $procurementRequest->employee_id,
                     'type' => 'procurement_request_rejected',
                     'title' => 'Procurement Request Rejected',
-                    'message' => 'Your procurement request has been rejected.',
+                    'message' => 'Your procurement request has been rejected. Reason: ' . $validated['reason'],
                     'related_request_id' => $procurementRequest->id,
                     'is_read' => false,
                     'created_at' => now(),

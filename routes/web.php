@@ -3,6 +3,7 @@
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CustomAuthController;
+use App\Http\Controllers\DesignationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -83,6 +84,16 @@ Route::post('/admin/reset-password', [AdminController::class, 'resetPassword'])-
 Route::get('/admin/change-password', [AdminController::class, 'showChangePassword'])->name('admin.password.change');
 Route::post('/admin/change-password', [AdminController::class, 'changePassword'])->name('admin.password.change.post');
 
+// Designation routes (for admin management)
+Route::get('/admin/manage-designations', [CustomAuthController::class, 'manageDesignations'])->name('admin.manage-designations');
+Route::get('/api/designations', [DesignationController::class, 'getAll'])->name('designations.getAll');
+Route::get('/api/designations/search', [DesignationController::class, 'search'])->name('designations.search');
+Route::get('/api/designations/list', [DesignationController::class, 'list'])->name('designations.list');
+Route::get('/api/designations/{designation}/users', [DesignationController::class, 'getUsers'])->name('designations.users');
+Route::post('/api/designations', [DesignationController::class, 'store'])->name('designations.store');
+Route::put('/api/designations/{designation}', [DesignationController::class, 'update'])->name('designations.update');
+Route::delete('/api/designations/{designation}', [DesignationController::class, 'destroy'])->name('designations.destroy');
+
 // Request management routes
 Route::post('/request/approve', [App\Http\Controllers\RequestController::class, 'approveRequest'])->name('request.approve');
 Route::post('/request/reject', [App\Http\Controllers\RequestController::class, 'rejectRequest'])->name('request.reject');
@@ -93,11 +104,21 @@ Route::post('/request/submit', [App\Http\Controllers\RequestController::class, '
 Route::post('/procurement/submit', [App\Http\Controllers\ProcurementController::class, 'submitRequest'])->name('procurement.submit');
 Route::post('/procurement/approve', [App\Http\Controllers\ProcurementController::class, 'approveRequest'])->name('procurement.approve');
 Route::post('/procurement/reject', [App\Http\Controllers\ProcurementController::class, 'rejectRequest'])->name('procurement.reject');
+Route::get('/head/procurement/requests', [App\Http\Controllers\CustomAuthController::class, 'headProcurementRequests'])->name('head.procurement.requests');
+
+// RFQ routes
+Route::get('/employee/rfq/create/{procurementRequestId}', [App\Http\Controllers\RFQController::class, 'showForm'])->name('rfq.create');
+Route::post('/rfq/submit', [App\Http\Controllers\RFQController::class, 'submitRequest'])->name('rfq.submit');
+Route::post('/rfq/approve', [App\Http\Controllers\RFQController::class, 'approveRequest'])->name('rfq.approve');
+Route::post('/rfq/reject', [App\Http\Controllers\RFQController::class, 'rejectRequest'])->name('rfq.reject');
+Route::get('/head/rfq/requests', [App\Http\Controllers\CustomAuthController::class, 'headRFQRequests'])->name('head.rfq.requests');
 
 // Supplies routes
 Route::post('/supplies/submit', [App\Http\Controllers\SuppliesController::class, 'submitRequest'])->name('supplies.submit');
 Route::post('/supplies/approve', [App\Http\Controllers\SuppliesController::class, 'approveRequest'])->name('supplies.approve');
 Route::post('/supplies/reject', [App\Http\Controllers\SuppliesController::class, 'rejectRequest'])->name('supplies.reject');
+Route::get('/supplies/details/{id}', [App\Http\Controllers\SuppliesController::class, 'getRequestDetails'])->name('supplies.details');
+Route::get('/head/supplies/requests', [App\Http\Controllers\SuppliesController::class, 'getSuppliesRequests'])->name('head.supplies.requests');
 
 // Budget routes
 Route::post('/budget/submit', [App\Http\Controllers\BudgetController::class, 'submitRequest'])->name('budget.submit');
@@ -105,6 +126,7 @@ Route::post('/budget/approve', [App\Http\Controllers\BudgetController::class, 'a
 Route::post('/budget/reject', [App\Http\Controllers\BudgetController::class, 'rejectRequest'])->name('budget.reject');
 Route::post('/budget/liquidation', [App\Http\Controllers\BudgetController::class, 'updateLiquidation'])->name('budget.liquidation');
 Route::get('/budget/details/{id}', [App\Http\Controllers\BudgetController::class, 'getRequestDetails'])->name('budget.details');
+Route::get('/head/budget/liquidations', [App\Http\Controllers\BudgetController::class, 'getLiquidations'])->name('budget.liquidations');
 
 // Accounting routes
 Route::post('/accounting/submit', [App\Http\Controllers\AccountingController::class, 'submitRequest'])->name('accounting.submit');

@@ -17,7 +17,7 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                     unreadNotifications={unreadNotifications}
                 />
 
-                <main className="max-w-6xl mx-auto mt-20 px-8 py-24">
+                <main className="w-full mt-20 px-8 py-24">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-x-24 gap-y-16 place-items-center">
                         <Link
                             href="/employee/human-resources/request"

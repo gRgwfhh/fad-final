@@ -85,7 +85,7 @@ export default function AccountingRequest({ employee, unreadNotifications = 0 })
                     </svg>
                 </button>
 
-                <main className="max-w-7xl mx-auto mt-8 px-10 py-12">
+                <main className="w-full px-10 py-12">
                     <div className="bg-white rounded-3xl shadow-2xl p-8">
                         {/* Form Selection Tabs */}
                         <div className="flex flex-wrap gap-4 mb-6 justify-center">

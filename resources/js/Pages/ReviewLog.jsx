@@ -127,7 +127,7 @@ export default function ReviewLog({ head, reviewLogData = [] }) {
 
                 {/* Main Content Area */}
                 <div className="pt-12 px-6 pb-8">
-                    <div className="max-w-7xl mx-auto">
+                    <div className="w-full">
                         {/* Title Section with Form Buttons */}
                         <div className="mb-8 flex items-center justify-between">
                             <div>

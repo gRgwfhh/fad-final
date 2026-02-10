@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Head, router } from '@inertiajs/react';
 import Header from '../../Components/Header';
+import html2canvas from 'html2canvas';
+import jsPDF from 'jspdf';
 
 export default function BudgetRequest({ employee, budgetRequest = null, isApproved: isApprovedProp = false, role = 'employee', unreadNotifications = 0 }) {
     const [formData, setFormData] = useState({
@@ -42,9 +44,16 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
     });
 
     const [isApproved, setIsApproved] = useState(isApprovedProp);
+    const [isRejected, setIsRejected] = useState(false);
+    const [rejectionReason, setRejectionReason] = useState('');
+    const [isLiquidated, setIsLiquidated] = useState(false);
     const isHead = role === 'head';
     const fundClusterOptions = ['Regular Agency Fund'];
     const [successMessage, setSuccessMessage] = useState('');
+    const [showPdfPreview, setShowPdfPreview] = useState(false);
+    const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
+    const [pdfLoading, setPdfLoading] = useState(false);
+    const documentRef = useRef(null);
 
     const parseJsonArray = (value) => {
         try {
@@ -88,12 +97,30 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
             }));
 
             setIsApproved(budgetRequest.status === 'approved' || isApprovedProp);
+                    setIsRejected(budgetRequest.status === 'rejected');
+                    setRejectionReason(budgetRequest.rejection_reason ?? '');
+                    setIsLiquidated(budgetRequest.status === 'liquidated');
         } else {
             setIsApproved(isApprovedProp);
         }
     }, [budgetRequest, isApprovedProp, employee]);
 
     const canFillLiquidation = budgetRequest?.status === 'approved' || budgetRequest?.status === 'rejected' || isApproved;
+    const canSubmitLiquidation = !!formData.liquidationSubmitted && !!formData.reimbursementReceivedBy && !isLiquidated;
+    
+    // Determine if form is read-only (either rejected or liquidated)
+    const isFormReadOnly = isRejected || isLiquidated;
+
+    useEffect(() => {
+        const granted = parseFloat(formData.totalAmountGranted || 0);
+        const paid = parseFloat(formData.totalAmountPaidPerOR || 0);
+        if (Number.isNaN(granted) || Number.isNaN(paid)) return;
+        const refunded = (granted - paid).toFixed(2);
+        setFormData((prev) => ({
+            ...prev,
+            amountRefunded: refunded,
+        }));
+    }, [formData.totalAmountGranted, formData.totalAmountPaidPerOR]);
 
     // Auto-fill employee information for new request
     useEffect(() => {
@@ -127,17 +154,47 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
     };
 
     const handleAmountChange = (index, value) => {
+        // Only allow numbers and decimal point
+        const numericValue = value.replace(/[^0-9.]/g, '');
+        
+        // Ensure only one decimal point
+        const parts = numericValue.split('.');
+        const sanitizedValue = parts.length > 2 
+            ? parts[0] + '.' + parts.slice(1).join('') 
+            : numericValue;
+        
         const newAmounts = [...formData.amounts];
-        newAmounts[index] = value;
+        newAmounts[index] = sanitizedValue;
         setFormData((prev) => ({ ...prev, amounts: newAmounts }));
     };
 
     const handleSubmit = (e) => {
         e.preventDefault();
+        
+        // Validation: Check required fields
+        if (!formData.address || formData.address.trim() === '') {
+            alert('Please enter the Address field.');
+            return;
+        }
+        
+        if (!formData.approvedByName || formData.approvedByName.trim() === '') {
+            alert('Please enter the Name of Immediate Supervisor in the "Approved by" field.');
+            return;
+        }
+        
+        if (!formData.particulars[0] || formData.particulars[0].trim() === '') {
+            alert('Please enter the Particulars field.');
+            return;
+        }
+        
+        if (!formData.amounts[0] || formData.amounts[0].trim() === '') {
+            alert('Please enter the Amount field.');
+            return;
+        }
+        
         router.post('/budget/submit', formData, {
             onSuccess: () => {
-                const successText = 'PCV submitted successfully and sent to head for approval!';
-                alert(successText);
+                setSuccessMessage('PCV submitted successfully and sent to head for approval!');
                 const fullName = employee ? [employee.first_name, employee.middle_name, employee.last_name]
                     .filter(Boolean)
                     .join(' ') : '';
@@ -173,7 +230,9 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                     status: 'submitted',
                 });
                 setIsApproved(false);
-                window.location.href = '/employee_dashboard';
+                setTimeout(() => {
+                    window.location.href = '/employee_dashboard';
+                }, 2000);
             },
             onError: (errors) => {
                 console.log('Submit error:', errors);
@@ -198,6 +257,11 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
             return;
         }
 
+        if (!formData.liquidationSubmitted || !formData.reimbursementReceivedBy) {
+            alert('Please check all items in Section D before submitting liquidation.');
+            return;
+        }
+
         router.post('/budget/liquidation', {
             request_id: budgetRequest.id,
             totalAmountGranted: formData.totalAmountGranted,
@@ -215,6 +279,80 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
         });
     };
 
+    const generatePdfPreview = async () => {
+        if (!documentRef.current) {
+            console.error('Document ref is not available');
+            return null;
+        }
+        setPdfLoading(true);
+
+        try {
+            const canvas = await html2canvas(documentRef.current, {
+                scale: 2,
+                useCORS: true,
+                allowTaint: true,
+                backgroundColor: '#ffffff',
+                imageTimeout: 10000,
+                logging: false,
+                removeContainer: true,
+            });
+
+            const imgData = canvas.toDataURL('image/png');
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            const pdfWidth = pdf.internal.pageSize.getWidth();
+            const pdfHeight = pdf.internal.pageSize.getHeight();
+
+            const imgWidth = canvas.width;
+            const imgHeight = canvas.height;
+            const ratio = Math.min(pdfWidth / imgWidth, pdfHeight / imgHeight);
+            const imgX = (pdfWidth - imgWidth * ratio) / 2;
+            const imgY = 10;
+
+            pdf.addImage(imgData, 'PNG', imgX, imgY, imgWidth * ratio, imgHeight * ratio);
+            const pdfBlob = pdf.output('blob');
+
+            if (pdfPreviewUrl) {
+                URL.revokeObjectURL(pdfPreviewUrl);
+            }
+
+            const url = URL.createObjectURL(pdfBlob);
+            setPdfPreviewUrl(url);
+            return url;
+        } catch (error) {
+            console.error('Error generating PDF preview:', error);
+            alert('Error generating PDF. Please try again.');
+            return null;
+        } finally {
+            setPdfLoading(false);
+        }
+    };
+
+    const handlePrintPdf = async () => {
+        const printWindow = window.open('about:blank', '_blank');
+        if (!printWindow) {
+            alert('Popup blocked. Please allow popups for printing.');
+            return;
+        }
+        printWindow.document.write('<p style="font-family: Arial, sans-serif; padding: 16px;">Preparing PDF, please wait...</p>');
+        printWindow.document.close();
+
+        const url = pdfPreviewUrl || await generatePdfPreview();
+        if (!url) {
+            printWindow.close();
+            return;
+        }
+
+        printWindow.location.href = url;
+        printWindow.onload = () => {
+            printWindow.focus();
+            printWindow.print();
+        };
+    };
+
+    const handleClosePdfPreview = () => {
+        setShowPdfPreview(false);
+    };
+
     return (
         <div className="bg-white min-h-screen">
             <div className="bg-[#091538] min-h-screen text-black" style={{ fontFamily: "'Montserrat', sans-serif" }}>
@@ -229,14 +367,14 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
 
                 {/* Success Toast */}
                 {successMessage && (
-                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000] animate-pulse">
+                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
                         {successMessage}
                     </div>
                 )}
 
                 {/* Back Arrow Button */}
                 <button
-                    onClick={() => window.history.back()}
+                    onClick={() => router.visit(isHead ? '/head/requests' : '/employee_dashboard')}
                     className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
                     aria-label="Back to previous page"
                 >
@@ -245,10 +383,11 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                     </svg>
                 </button>
 
-                <main className="max-w-7xl mx-auto mt-8 px-10 py-12">
+                <main className="w-full px-10 py-12">
                     <form onSubmit={handleSubmit} className="space-y-6">
-                        {/* PCV Form */}
-                        <div className="bg-white rounded-3xl shadow-2xl p-8 space-y-6">
+                        <fieldset disabled={isFormReadOnly} className={isFormReadOnly ? 'opacity-70' : ''}>
+                            {/* PCV Form */}
+                            <div ref={documentRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-6">
                             {/* Header Section */}
                             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b-2 border-gray-300 pb-6">
                                 <div>
@@ -274,7 +413,8 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                             name="pcvDate"
                                             value={formData.pcvDate}
                                             onChange={handleInputChange}
-                                            className="mt-2 w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                            disabled={isApproved || isLiquidated}
+                                            className={`mt-2 w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none ${(isApproved || isLiquidated) ? 'bg-gray-100 cursor-not-allowed' : 'focus:border-[#091538]'}`}
                                         />
                                     </div>
                                 </div>
@@ -291,9 +431,9 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                         name="fundCluster"
                                         value={formData.fundCluster}
                                         onChange={handleInputChange}
-                                        disabled={!isHead}
+                                        disabled={!isHead || isApproved || isLiquidated}
                                         className={`mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none ${
-                                            !isHead ? 'bg-gray-100 cursor-not-allowed' : 'focus:border-[#091538]'
+                                            (!isHead || isApproved || isLiquidated) ? 'bg-gray-100 cursor-not-allowed' : 'focus:border-[#091538]'
                                         }`}
                                     >
                                         {fundClusterOptions.map((option) => (
@@ -307,24 +447,28 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                             <div className="grid md:grid-cols-2 gap-6 border-b-2 border-gray-300 pb-6">
                                 <div className="space-y-4">
                                     <div>
-                                        <label className="text-sm font-semibold text-black">Payee/Office <span className="text-black">*</span></label>
+                                        <label className="text-sm font-semibold text-black">Payee/Office <span className="text-red-500">*</span></label>
                                         <input
                                             type="text"
                                             name="payeeOffice"
                                             value={formData.payeeOffice}
-                                            disabled
-                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
+                                            onChange={handleInputChange}
+                                            placeholder="Enter payee or office"
+                                            readOnly={isApproved || isLiquidated}
+                                            className={`mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none ${(isApproved || isLiquidated) ? 'bg-gray-100 cursor-not-allowed' : 'focus:border-[#091538]'}`}
                                         />
                                     </div>
                                     <div>
-                                        <label className="text-sm font-semibold text-black">Address <span className="text-black">*</span></label>
+                                        <label className="text-sm font-semibold text-black">Address <span className="text-red-500">*</span></label>
                                         <input
                                             type="text"
                                             name="address"
                                             value={formData.address}
                                             onChange={handleInputChange}
                                             placeholder="Enter complete address"
-                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                            required
+                                            readOnly={isApproved || isLiquidated}
+                                            className={`mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none ${(isApproved || isLiquidated) ? 'bg-gray-100 cursor-not-allowed' : 'focus:border-[#091538]'}`}
                                         />
                                     </div>
                                 </div>
@@ -361,8 +505,8 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                             <table className="w-full text-sm border-collapse">
                                                 <thead>
                                                     <tr>
-                                                        <th className="border border-black p-2 font-bold text-center text-black">Particulars</th>
-                                                        <th className="border border-black p-2 font-bold text-center w-32 text-black">Amount</th>
+                                                        <th className="border border-black p-2 font-bold text-center text-black">Particulars <span className="text-red-500">*</span></th>
+                                                        <th className="border border-black p-2 font-bold text-center w-32 text-black">Amount <span className="text-red-500">*</span></th>
                                                     </tr>
                                                 </thead>
                                                 <tbody>
@@ -372,15 +516,22 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                                                 type="text"
                                                                 value={formData.particulars[0]}
                                                                 onChange={(e) => handleParticularChange(0, e.target.value)}
-                                                                className="w-full h-full border-0 focus:outline-none focus:ring-0 bg-transparent text-black"
+                                                                placeholder="Enter particulars"
+                                                                required
+                                                                readOnly={isApproved || isRejected || isLiquidated}
+                                                                className={`w-full h-full border-0 focus:outline-none focus:ring-0 bg-transparent text-black ${(isApproved || isRejected || isLiquidated) ? 'cursor-not-allowed opacity-60' : ''}`}
                                                             />
                                                         </td>
                                                         <td className="border border-black p-3 h-32">
                                                             <input
                                                                 type="text"
+                                                                inputMode="decimal"
                                                                 value={formData.amounts[0]}
                                                                 onChange={(e) => handleAmountChange(0, e.target.value)}
-                                                                className="w-full h-full border-0 focus:outline-none focus:ring-0 bg-transparent text-black"
+                                                                placeholder="0.00"
+                                                                required
+                                                                readOnly={isApproved || isRejected || isLiquidated}
+                                                                className={`w-full h-full border-0 focus:outline-none focus:ring-0 bg-transparent text-black ${(isApproved || isRejected || isLiquidated) ? 'cursor-not-allowed opacity-60' : ''}`}
                                                             />
                                                         </td>
                                                     </tr>
@@ -404,7 +555,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                                     className="w-full border-b-2 border-black p-2 text-center text-sm font-semibold text-black bg-transparent focus:outline-none focus:ring-0"
                                                 />
                                             </div>
-                                            <h4 className="text-sm font-bold text-black italic">Approved by:</h4>
+                                            <h4 className="text-sm font-bold text-black italic">Approved by: <span className="text-red-500">*</span></h4>
                                             <div>
                                                 <input
                                                     type="text"
@@ -412,7 +563,9 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                                     value={formData.approvedByName}
                                                     onChange={handleInputChange}
                                                     placeholder="Name of Immediate Supervisor"
-                                                    className="w-full border-b-2 border-black p-2 text-center text-sm font-semibold text-black bg-transparent focus:outline-none focus:ring-0"
+                                                    required
+                                                    readOnly={isApproved || isLiquidated}
+                                                    className={`w-full border-b-2 border-black p-2 text-center text-sm font-semibold text-black bg-transparent focus:outline-none focus:ring-0 ${(isApproved || isLiquidated) ? 'cursor-not-allowed opacity-60' : ''}`}
                                                 />
                                             </div>
                                         </div>
@@ -445,7 +598,8 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                                     name="payeeDate"
                                                     value={formData.payeeDate}
                                                     onChange={handleInputChange}
-                                                    className="w-full border-b-2 border-black p-1 text-center text-sm text-black bg-transparent focus:outline-none focus:ring-0"
+                                                    disabled={isApproved || isLiquidated}
+                                                    className={`w-full border-b-2 border-black p-1 text-center text-sm text-black bg-transparent focus:outline-none focus:ring-0 ${(isApproved || isLiquidated) ? 'cursor-not-allowed opacity-60' : ''}`}
                                                 />
                                             </div>
                                         </div>
@@ -460,6 +614,11 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                         {!canFillLiquidation && (
                                             <div className="bg-gray-100 border border-gray-300 text-black px-3 py-2 rounded mb-4 text-xs">
                                                 This section will be available after head decision.
+                                            </div>
+                                        )}
+                                        {isLiquidated && (
+                                            <div className="bg-blue-100 border border-blue-300 text-blue-800 px-3 py-2 rounded mb-4 text-xs font-semibold">
+                                                ✓ Liquidation Completed - Form is now read-only
                                             </div>
                                         )}
                                         <div className="space-y-4 text-sm">
@@ -497,6 +656,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                                     value={formData.amountRefunded}
                                                     onChange={handleInputChange}
                                                     disabled={!canFillLiquidation}
+                                                    readOnly
                                                     className={`w-full border-b-2 border-black p-2 text-sm bg-transparent focus:outline-none focus:ring-0 ${
                                                         !canFillLiquidation ? 'cursor-not-allowed text-black' : 'text-black'
                                                     }`}
@@ -512,22 +672,22 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                             <div className="flex-1 space-y-3">
                                                 <label className="flex items-center gap-3 text-sm text-black">
                                                     <input
-                                                        type="checkbox"
-                                                        name="receivedRefund"
+                                                        type="radio"
+                                                        name="sectionC"
                                                         checked={formData.receivedRefund}
-                                                        onChange={(e) => setFormData(prev => ({ ...prev, receivedRefund: e.target.checked }))}
-                                                        disabled={!canFillLiquidation}
+                                                        onChange={() => setFormData(prev => ({ ...prev, receivedRefund: true, reimbursementPaid: false }))}
+                                                        disabled={!canFillLiquidation || isLiquidated}
                                                         className="w-4 h-4"
                                                     />
                                                     <span className="italic text-black">Received Refund</span>
                                                 </label>
                                                 <label className="flex items-center gap-3 text-sm text-black">
                                                     <input
-                                                        type="checkbox"
-                                                        name="reimbursementPaid"
+                                                        type="radio"
+                                                        name="sectionC"
                                                         checked={formData.reimbursementPaid}
-                                                        onChange={(e) => setFormData(prev => ({ ...prev, reimbursementPaid: e.target.checked }))}
-                                                        disabled={!canFillLiquidation}
+                                                        onChange={() => setFormData(prev => ({ ...prev, reimbursementPaid: true, receivedRefund: false }))}
+                                                        disabled={!canFillLiquidation || isLiquidated}
                                                         className="w-4 h-4"
                                                     />
                                                     <span className="italic text-black">Reimbursement Paid</span>
@@ -551,7 +711,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                                         name="liquidationSubmitted"
                                                         checked={formData.liquidationSubmitted}
                                                         onChange={(e) => setFormData(prev => ({ ...prev, liquidationSubmitted: e.target.checked }))}
-                                                        disabled={!canFillLiquidation}
+                                                        disabled={!canFillLiquidation || isLiquidated}
                                                         className="w-4 h-4"
                                                     />
                                                     <span className="italic text-black">Liquidation Submitted</span>
@@ -560,8 +720,9 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                                     <input
                                                         type="checkbox"
                                                         name="reimbursementReceivedBy"
+                                                        checked={!!formData.reimbursementReceivedBy}
                                                         onChange={(e) => setFormData(prev => ({ ...prev, reimbursementReceivedBy: e.target.checked ? formData.requestedByName : '' }))}
-                                                        disabled={!canFillLiquidation}
+                                                        disabled={!canFillLiquidation || isLiquidated}
                                                         className="w-4 h-4"
                                                     />
                                                     <span className="italic text-black">Reimbursement Received by:</span>
@@ -579,9 +740,9 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                                     name="reimbursementReceivedByDate"
                                                     value={formData.reimbursementReceivedByDate}
                                                     onChange={handleInputChange}
-                                                    disabled={!canFillLiquidation}
+                                                    disabled={!canFillLiquidation || isLiquidated}
                                                     className={`w-full border-b-2 border-black p-1 text-center text-sm bg-transparent focus:outline-none focus:ring-0 ${
-                                                        !canFillLiquidation ? 'cursor-not-allowed text-black' : 'text-black'
+                                                        (!canFillLiquidation || isLiquidated) ? 'cursor-not-allowed text-black' : 'text-black'
                                                     }`}
                                                 />
                                             </div>
@@ -589,10 +750,25 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                     </div>
                                 </div>
                             </div>
-                        </div>
+                            </div>
+                        </fieldset>
+
+                        {isRejected && (
+                            <div className="w-full bg-red-50 border border-red-300 rounded-lg p-6 mb-6">
+                                <h3 className="text-lg font-bold text-red-800 mb-2">PCV Rejected</h3>
+                                <p className="text-sm text-red-700"><strong>Reason:</strong> {rejectionReason}</p>
+                            </div>
+                        )}
+
+                        {isLiquidated && (
+                            <div className="w-full bg-blue-50 border border-blue-300 rounded-lg p-6 mb-6">
+                                <h3 className="text-lg font-bold text-blue-800 mb-2">✓ Liquidation Completed</h3>
+                                <p className="text-sm text-blue-700">This PCV has been liquidated and can no longer be edited. All fields are now read-only.</p>
+                            </div>
+                        )}
 
                         <div className="flex gap-4 justify-center mt-6">
-                            {(!budgetRequest || !isApproved) && (
+                            {(!budgetRequest || (!isApproved && !isRejected && !isLiquidated)) && (
                                 <button
                                     type="submit"
                                     className="bg-gray-200 text-black px-8 py-3 rounded-lg hover:bg-gray-300 border border-black"
@@ -600,14 +776,87 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                     Submit PCV
                                 </button>
                             )}
-                            {isApproved && budgetRequest && (
-                                <button
-                                    type="button"
-                                    onClick={handleLiquidationSubmit}
-                                    className="bg-gray-200 text-black px-8 py-3 rounded-lg hover:bg-gray-300 border border-black"
-                                >
-                                    Submit Liquidation
-                                </button>
+                            {isApproved && budgetRequest && !isLiquidated && (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={handleLiquidationSubmit}
+                                        disabled={!canSubmitLiquidation}
+                                        className={`bg-gray-200 text-black px-8 py-3 rounded-lg border border-black ${
+                                            !canSubmitLiquidation ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-300'
+                                        }`}
+                                    >
+                                        Submit Liquidation
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handlePrintPdf}
+                                        className="bg-gray-600 text-white font-black py-3 px-8 rounded-lg hover:bg-gray-700 transition-all uppercase tracking-widest"
+                                    >
+                                        Print PDF
+                                    </button>
+                                    <a
+                                        href={pdfPreviewUrl || '#'}
+                                        download={pdfPreviewUrl ? `pcv-${budgetRequest.id}.pdf` : undefined}
+                                        className={`text-center font-black py-3 px-8 rounded-lg uppercase tracking-widest transition-all ${pdfPreviewUrl ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-green-300 text-white'} ${pdfLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                        onClick={async (e) => {
+                                            if (pdfLoading) {
+                                                e.preventDefault();
+                                                return;
+                                            }
+                                            if (!pdfPreviewUrl) {
+                                                e.preventDefault();
+                                                const url = await generatePdfPreview();
+                                                if (url) {
+                                                    const link = document.createElement('a');
+                                                    link.href = url;
+                                                    link.download = `pcv-${budgetRequest.id}.pdf`;
+                                                    document.body.appendChild(link);
+                                                    link.click();
+                                                    link.remove();
+                                                }
+                                            }
+                                        }}
+                                    >
+                                        {pdfLoading ? 'Preparing...' : 'Download PDF'}
+                                    </a>
+                                </>
+                            )}
+                            {isApproved && budgetRequest && isLiquidated && (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={handlePrintPdf}
+                                        className="bg-gray-600 text-white font-black py-3 px-8 rounded-lg hover:bg-gray-700 transition-all uppercase tracking-widest"
+                                    >
+                                        Print PDF
+                                    </button>
+                                    <a
+                                        href={pdfPreviewUrl || '#'}
+                                        download={pdfPreviewUrl ? `pcv-${budgetRequest.id}.pdf` : undefined}
+                                        className={`text-center font-black py-3 px-8 rounded-lg uppercase tracking-widest transition-all ${pdfPreviewUrl ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-green-300 text-white'} ${pdfLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                        onClick={async (e) => {
+                                            if (pdfLoading) {
+                                                e.preventDefault();
+                                                return;
+                                            }
+                                            if (!pdfPreviewUrl) {
+                                                e.preventDefault();
+                                                const url = await generatePdfPreview();
+                                                if (url) {
+                                                    const link = document.createElement('a');
+                                                    link.href = url;
+                                                    link.download = `pcv-${budgetRequest.id}.pdf`;
+                                                    document.body.appendChild(link);
+                                                    link.click();
+                                                    link.remove();
+                                                }
+                                            }
+                                        }}
+                                    >
+                                        {pdfLoading ? 'Preparing...' : 'Download PDF'}
+                                    </a>
+                                </>
                             )}
                         </div>
                     </form>

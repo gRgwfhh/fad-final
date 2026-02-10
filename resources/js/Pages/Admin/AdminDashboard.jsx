@@ -268,39 +268,71 @@ export default function AdminDashboard() {
 
             <main className="px-10 py-10">
                 {/* Statistics Overview */}
-                <section className="bg-white rounded-2xl shadow-2xl border border-white/70 max-w-6xl mx-auto">
-                    <div className="px-8 pt-6 pb-3">
-                        <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">Statistics Overview</h2>
+                <section className="w-full grid grid-cols-1 lg:grid-cols-2 gap-10">
+                    <div className="bg-white rounded-2xl shadow-2xl border border-white/70">
+                        <div className="px-8 pt-6 pb-3">
+                            <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">Requests Statistics</h2>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 px-8 pb-8">
+                            {[
+                                { label: 'Overall Requests', value: statistics.total_requests || 0 },
+                                { label: 'Pending Requests', value: statistics.pending_requests || 0 },
+                                { label: 'Approved Requests', value: statistics.completed_requests || 0 },
+                                { label: 'Rejected Requests', value: statistics.rejected_requests || 0 },
+                            ].map((item) => (
+                                <div key={item.label} className="flex items-center gap-6">
+                                    <div className="w-16 h-16 rounded-full bg-gray-200 flex items-center justify-center">
+                                        <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                                        </svg>
+                                    </div>
+                                    <div>
+                                        <p className="text-xs uppercase text-gray-500 font-bold tracking-widest">{item.label}</p>
+                                        <p className="text-3xl font-black text-[#091538] mt-2">{item.value}</p>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-8 px-8 pb-8">
-                        {[
-                            { label: 'Overall Requests', value: statistics.total_requests || 0 },
-                            { label: 'Pending Requests', value: statistics.pending_requests || 0 },
-                            { label: 'Approved/Completed Requests', value: statistics.completed_requests || 0 },
-                        ].map((item) => (
-                            <div key={item.label} className="flex items-center gap-6">
-                                <div className="w-20 h-20 rounded-full bg-gray-200 flex items-center justify-center">
-                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-10 w-10 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                                    </svg>
+
+                    <div className="bg-white rounded-2xl shadow-2xl border border-white/70">
+                        <div className="px-8 pt-6 pb-3">
+                            <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">Account Statistics</h2>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 px-8 pb-6">
+                            {[
+                                { label: 'Total Heads', value: statistics.totalHeads || 0 },
+                                { label: 'Total Employees', value: statistics.totalEmployees || 0 },
+                            ].map((item) => (
+                                <div key={item.label} className="flex items-center gap-6">
+                                    <div className="w-16 h-16 rounded-full bg-gray-200 flex items-center justify-center">
+                                        <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.121 17.804A13.937 13.937 0 0112 16c2.5 0 4.847.655 6.879 1.804M15 10a3 3 0 11-6 0 3 3 0 016 0z" />
+                                        </svg>
+                                    </div>
+                                    <div>
+                                        <p className="text-xs uppercase text-gray-500 font-bold tracking-widest">{item.label}</p>
+                                        <p className="text-3xl font-black text-[#091538] mt-2">{item.value}</p>
+                                    </div>
                                 </div>
-                                <div>
-                                    <p className="text-xs uppercase text-gray-500 font-bold tracking-widest">{item.label}</p>
-                                    <p className="text-3xl font-black text-[#091538] mt-2">{item.value}</p>
-                                </div>
+                            ))}
+                        </div>
+                        <div className="px-8 pb-8">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <Link href="/admin/manage-accounts" className="bg-blue-600 text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-blue-700 transition">
+                                    Manage Accounts
+                                </Link>
+                                <Link href="/admin/manage-designations" className="bg-purple-600 text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-purple-700 transition">
+                                    Manage Designations
+                                </Link>
                             </div>
-                        ))}
+                        </div>
                     </div>
                 </section>
 
                 {/* Action Cards */}
-                <section className="max-w-6xl mx-auto mt-12">
+                <section className="w-full mt-12">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-                        <Link href="/admin/manage-accounts" className="bg-white rounded-2xl shadow-2xl p-8 flex items-center gap-8 hover:bg-gray-50 transition-colors">
-                            <div className="w-20 h-20 rounded-full bg-blue-100 flex items-center justify-center text-blue-900 font-bold text-2xl">👤</div>
-                            <span className="text-[#091538] font-black uppercase tracking-widest">Manage Accounts</span>
-                        </Link>
-
                         <Link href="/register-head" className="bg-white rounded-2xl shadow-2xl p-8 flex items-center gap-8 hover:bg-gray-50 transition-colors">
                             <div className="w-20 h-20 rounded-full bg-green-100 flex items-center justify-center text-green-900 font-bold text-2xl">➕</div>
                             <span className="text-[#091538] font-black uppercase tracking-widest">Register Account</span>
@@ -326,7 +358,7 @@ export default function AdminDashboard() {
 
                 {/* Table Section */}
                 {activeTab && (
-                    <section className="bg-white rounded-2xl shadow-2xl max-w-6xl mx-auto mt-12 mb-12 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                    <section className="bg-white rounded-2xl shadow-2xl w-full mt-12 mb-12 animate-in fade-in slide-in-from-bottom-4 duration-300">
                         <div className="px-8 pt-6 pb-3 flex justify-between items-center border-b border-gray-100">
                             <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">
                                 {activeTab} Data View

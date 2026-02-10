@@ -22,6 +22,7 @@ class SuppliesController extends Controller
                 'purpose' => 'required|string',
                 'items' => 'required|array',
                 'requestedBy' => 'required|array',
+                'requestedBy.designation' => 'required|string',
                 'approvedBy' => 'nullable|array',
                 'issuedBy' => 'nullable|array',
                 'receivedBy' => 'nullable|array',
@@ -89,7 +90,7 @@ class SuppliesController extends Controller
 
             // Update supplies request status
             $approvedCount = DB::table('supplies_requests')->where('status', 'approved')->count();
-            $risNo = 'RIS-' . date('Y') . '-' . str_pad($approvedCount + 1, 5, '0', STR_PAD_LEFT);
+            $risNo = date('Y') . '-' . str_pad($approvedCount + 1, 5, '0', STR_PAD_LEFT);
 
             $head = DB::table('heads')->where('id', $userId)->first();
             $headName = $head ? trim($head->first_name.' '.$head->last_name) : 'Head';
@@ -202,6 +203,9 @@ class SuppliesController extends Controller
         try {
             $userId = $request->session()->get('user_id');
 
+            // Get head details
+            $head = DB::table('heads')->where('id', $userId)->first();
+
             // Get all supplies requests with employee details
             $suppliesRequests = DB::table('supplies_requests')
                 ->leftJoin('employees', 'supplies_requests.user_id', '=', 'employees.id')
@@ -225,6 +229,7 @@ class SuppliesController extends Controller
                 ->count();
 
             return Inertia::render('Head/SuppliesRequests', [
+                'head' => $head,
                 'suppliesRequests' => $suppliesRequests,
                 'unreadNotifications' => $unreadCount,
             ]);

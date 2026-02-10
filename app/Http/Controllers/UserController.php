@@ -24,6 +24,7 @@ class UserController extends Controller
             'dob'        => 'required|date',
             'place_of_birth' => 'required|string|max:255',
             'contact'    => 'required|string|max:20',
+            'designation_id' => 'nullable|exists:designations,id',
             'email'      => ['required','email', Rule::unique($table, 'email')],
             'password'   => 'required|confirmed|min:8',
         ];
@@ -37,6 +38,7 @@ class UserController extends Controller
             'dob'        => $validated['dob'],
             'place_of_birth' => $validated['place_of_birth'],
             'contact'    => $validated['contact'],
+            'designation_id' => $validated['designation_id'] ?? null,
             'email'      => $validated['email'],
             'password'   => Hash::make($validated['password']),
             'created_at' => now(),

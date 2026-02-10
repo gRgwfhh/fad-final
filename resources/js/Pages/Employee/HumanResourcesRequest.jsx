@@ -313,6 +313,18 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         }
     };
 
+    // Handle ESC key to close PDF preview modal
+    useEffect(() => {
+        const handleEscKey = (e) => {
+            if (e.key === 'Escape' && showPdfPreview) {
+                handleClosePdfPreview();
+            }
+        };
+
+        document.addEventListener('keydown', handleEscKey);
+        return () => document.removeEventListener('keydown', handleEscKey);
+    }, [showPdfPreview]);
+
     const handleESignatureUpload = (e) => {
         const file = e.target.files[0];
         if (file) {
@@ -414,6 +426,38 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
     const handleSubmit = async (e) => {
         e.preventDefault();
         
+        // Validation: Check if at least one document is requested
+        const hasDocumentSelected = 
+            formData.documents.serviceRecord ||
+            formData.documents.certificateOfEmployment ||
+            formData.documents.certificateOfLeaveWithoutPay ||
+            formData.documents.certificateOfLeaveCredits ||
+            formData.documents.clearanceCertificate ||
+            (formData.documents.othersSpecify && formData.documents.othersSpecify.trim() !== '');
+
+        if (!hasDocumentSelected) {
+            alert('Please select at least one document or specify in "Others"');
+            return;
+        }
+
+        // Validation: Check if purpose is filled
+        if (!formData.purpose || formData.purpose.trim() === '') {
+            alert('Please provide a purpose for your request');
+            return;
+        }
+
+        // Validation: Check if office is filled
+        if (!formData.office || formData.office.trim() === '') {
+            alert('Please provide the office information');
+            return;
+        }
+
+        // Validation: Check if contact number is filled
+        if (!formData.contactNo || formData.contactNo.trim() === '') {
+            alert('Please provide a contact number');
+            return;
+        }
+        
         // First upload e-signature if a new one was selected
         if (eSignatureFile) {
             const signatureFormData = new FormData();
@@ -488,7 +532,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
 
                 {/* Success Toast Notification */}
                 {successMessage && (
-                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-500 text-white px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000] animate-pulse">
+                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
                         {successMessage}
                     </div>
                 )}
@@ -544,7 +588,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                     </svg>
                 </button>
 
-                <main className="max-w-7xl mx-auto mt-8 px-10 py-12">
+                <main className="w-full px-10 py-12">
                     <form onSubmit={handleSubmit}>
                         <div ref={formRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-8">
                             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -565,7 +609,8 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
 
                             <div className="grid md:grid-cols-2 gap-6">
                                 <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
-                                    <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Requested Documents</h3>
+                                    <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Requested Documents <span className="text-red-500">*</span></h3>
+                                    <p className="text-xs text-gray-600 mb-3 italic">Please select at least one document</p>
                                     <div className="space-y-2 text-sm text-gray-700">
                                         {[
                                             { key: 'serviceRecord', label: 'Service Record' },
@@ -639,22 +684,26 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                             </div>
 
                             <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
-                                <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Purpose</h3>
+                                <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Purpose <span className="text-red-500">*</span></h3>
                                 <textarea
                                     value={formData.purpose}
                                     onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
                                     className="w-full border border-gray-300 rounded-lg p-3 text-sm min-h-[120px] focus:outline-none focus:border-[#091538]"
+                                    placeholder="Please provide the purpose of your request"
+                                    required
                                 />
                             </div>
 
                             <div className="grid md:grid-cols-2 gap-6">
                                 <div>
-                                    <label className="text-sm font-semibold text-gray-700">Office</label>
+                                    <label className="text-sm font-semibold text-gray-700">Office <span className="text-red-500">*</span></label>
                                     <input
                                         type="text"
                                         value={formData.office}
                                         onChange={(e) => setFormData({ ...formData, office: e.target.value })}
                                         className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                        placeholder="Enter your office"
+                                        required
                                     />
                                 </div>
                                 <div>

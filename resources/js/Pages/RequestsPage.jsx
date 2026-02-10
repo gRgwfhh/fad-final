@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import Header from '../Components/Header';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
-export default function RequestsPage({ head, pendingRequests = [], approvedRequests = [], rejectedRequests = [], unreadNotifications = 0 }) {
+export default function RequestsPage({ head, pendingRequests = [], approvedRequests = [], rejectedRequests = [], liquidations = [], unreadNotifications = 0 }) {
     const [selectedRequest, setSelectedRequest] = useState(null);
     const [modalOpen, setModalOpen] = useState(false);
     const [currentTab, setCurrentTab] = useState('pending');
@@ -24,7 +24,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const documentRef = useRef(null);
     const pdfUrlRef = useRef(null);
 
-    const allRequests = currentTab === 'pending' ? pendingRequests : currentTab === 'approved' ? approvedRequests : rejectedRequests;
+    const allRequests = currentTab === 'pending' ? pendingRequests : currentTab === 'approved' ? approvedRequests : currentTab === 'rejected' ? rejectedRequests : liquidations;
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
@@ -74,6 +74,18 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
             setPdfPreviewUrl(null);
         }
     };
+
+    // Handle ESC key to close modal
+    useEffect(() => {
+        const handleEscKey = (e) => {
+            if (e.key === 'Escape' && modalOpen) {
+                closeModal();
+            }
+        };
+
+        document.addEventListener('keydown', handleEscKey);
+        return () => document.removeEventListener('keydown', handleEscKey);
+    }, [modalOpen]);
 
     // Pagination helper
     const getPaginatedData = (data, page) => {
@@ -335,14 +347,20 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const handleReject = async () => {
         if (!selectedRequest) return;
         
+        const isProcurement = isProcurementRequest(selectedRequest);
+        const isBudget = isBudgetRequest(selectedRequest);
+        
+        if (isBudget && !budgetRejectReason.trim()) {
+            setSuccessMessage('Decline reason is required for Budget PCV requests.');
+            return;
+        }
+
         setActionLoading(true);
         try {
-            const isProcurement = isProcurementRequest(selectedRequest);
-            const isBudget = isBudgetRequest(selectedRequest);
             const endpoint = isBudget ? '/budget/reject' : (isProcurement ? '/procurement/reject' : '/request/reject');
 
             const payload = isBudget
-                ? { request_id: selectedRequest.id, reason: budgetRejectReason || 'Declined' }
+                ? { request_id: selectedRequest.id, reason: budgetRejectReason.trim() }
                 : { request_id: selectedRequest.id };
             
             const response = await fetch(endpoint, {
@@ -389,13 +407,91 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         verticalAlign: 'baseline',
     };
 
+    const handleNavigateToLiquidations = () => {
+        window.location.href = '/head/budget/liquidations';
+    };
+
+    const handleGenerateBudgetPdf = async () => {
+        if (!selectedRequest || !isBudgetRequest(selectedRequest)) return;
+        
+        setPdfLoading(true);
+        try {
+            const element = document.getElementById('budget-print-document') || document.getElementById('budget-form-modal');
+            if (!element) {
+                console.error('Budget form element not found');
+                return;
+            }
+
+            const canvas = await html2canvas(element, {
+                scale: 2,
+                logging: false,
+                useCORS: true,
+                allowTaint: true,
+            });
+
+            const imgData = canvas.toDataURL('image/png');
+            const pdf = new jsPDF({
+                orientation: 'portrait',
+                unit: 'mm',
+                format: 'a4',
+            });
+
+            const pdfWidth = pdf.internal.pageSize.getWidth();
+            const pdfHeight = pdf.internal.pageSize.getHeight();
+            const canvasWidth = canvas.width;
+            const canvasHeight = canvas.height;
+            const ratio = pdfWidth / canvasWidth;
+            const scaledHeight = canvasHeight * ratio;
+
+            let heightLeft = scaledHeight;
+            let position = 0;
+
+            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, scaledHeight);
+            heightLeft -= pdfHeight;
+
+            while (heightLeft >= 0) {
+                position = heightLeft - scaledHeight;
+                pdf.addPage();
+                pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, scaledHeight);
+                heightLeft -= pdfHeight;
+            }
+
+            return pdf;
+        } catch (error) {
+            console.error('Failed to generate PDF:', error);
+        } finally {
+            setPdfLoading(false);
+        }
+    };
+
+    const handlePrintBudgetPdf = async () => {
+        const pdf = await handleGenerateBudgetPdf();
+        if (pdf) {
+            const blobUrl = pdf.output('bloburl');
+            const printWindow = window.open(blobUrl, '_blank');
+            if (printWindow) {
+                printWindow.focus();
+                printWindow.onload = () => {
+                    printWindow.print();
+                };
+            }
+        }
+    };
+
+    const handleDownloadBudgetPdf = async () => {
+        const pdf = await handleGenerateBudgetPdf();
+        if (pdf) {
+            pdf.save(`PCV_${selectedRequest?.pcv_no || 'Document'}.pdf`);
+        }
+    };
+
     return (
         <>
             <Head title="Requests" />
             
             {/* Success Toast Notification */}
             {successMessage && (
-                <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-500 text-white px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000] animate-pulse">
+                <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
                     {successMessage}
                 </div>
             )}
@@ -421,44 +517,59 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
                 {/* Main Content Area */}
                 <div className="pt-12 px-6 pb-8">
-                    <div className="max-w-7xl mx-auto">
+                    <div className="w-full">
                         {/* White Content Box */}
                         <div className="bg-white rounded-3xl p-8">
                             {/* Table Title */}
                             <h2 className="text-3xl font-black italic text-gray-900 mb-8">REQUESTS TABLE</h2>
 
                             {/* Tab Buttons */}
-                            <div className="flex gap-4 mb-8">
-                                <button
-                                    onClick={() => { setCurrentTab('pending'); setCurrentPage(1); }}
-                                    className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all ${
-                                        currentTab === 'pending'
-                                            ? 'bg-[#091538] text-white'
-                                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                                    }`}
-                                >
-                                    Pending ({pendingRequests.length})
-                                </button>
-                                <button
-                                    onClick={() => { setCurrentTab('approved'); setCurrentPage(1); }}
-                                    className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all ${
-                                        currentTab === 'approved'
-                                            ? 'bg-[#091538] text-white'
-                                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                                    }`}
-                                >
-                                    Approved ({approvedRequests.length})
-                                </button>
-                                <button
-                                    onClick={() => { setCurrentTab('rejected'); setCurrentPage(1); }}
-                                    className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all ${
-                                        currentTab === 'rejected'
-                                            ? 'bg-[#091538] text-white'
-                                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                                    }`}
-                                >
-                                    Rejected ({rejectedRequests.length})
-                                </button>
+                            <div className="flex justify-between items-center gap-4 mb-8">
+                                <div className="flex gap-4">
+                                    <button
+                                        onClick={() => { setCurrentTab('pending'); setCurrentPage(1); }}
+                                        className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all ${
+                                            currentTab === 'pending'
+                                                ? 'bg-[#091538] text-white'
+                                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                        }`}
+                                    >
+                                        Pending ({pendingRequests.length})
+                                    </button>
+                                    <button
+                                        onClick={() => { setCurrentTab('approved'); setCurrentPage(1); }}
+                                        className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all ${
+                                            currentTab === 'approved'
+                                                ? 'bg-[#091538] text-white'
+                                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                        }`}
+                                    >
+                                        Approved ({approvedRequests.length})
+                                    </button>
+                                    <button
+                                        onClick={() => { setCurrentTab('rejected'); setCurrentPage(1); }}
+                                        className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all ${
+                                            currentTab === 'rejected'
+                                                ? 'bg-[#091538] text-white'
+                                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                        }`}
+                                    >
+                                        Rejected ({rejectedRequests.length})
+                                    </button>
+                                </div>
+                                {liquidations && liquidations.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => { setCurrentTab('liquidations'); setCurrentPage(1); }}
+                                        className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all cursor-pointer ${
+                                            currentTab === 'liquidations'
+                                                ? 'bg-[#091538] text-white'
+                                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                        }`}
+                                    >
+                                        Liquidations
+                                    </button>
+                                )}
                             </div>
 
                             {/* Table Headers */}
@@ -478,23 +589,35 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                 {getPaginatedData(allRequests, currentPage).length > 0 ? (
                                     getPaginatedData(allRequests, currentPage).map((row) => (
                                         <div key={row.id} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300">
-                                            <div className="text-gray-700 font-medium">{row.first_name} {row.last_name}</div>
-                                            <div className="text-gray-700">{row.form_type}</div>
+                                            <div className="text-gray-700 font-medium">
+                                                {currentTab === 'liquidations'
+                                                    ? `${row.first_name || ''} ${row.last_name || ''}`.trim()
+                                                    : `${row.first_name} ${row.last_name}`}
+                                            </div>
+                                            <div className="text-gray-700">
+                                                {currentTab === 'liquidations' ? 'PCV' : row.form_type}
+                                            </div>
                                             <div className="text-gray-700">{row.department}</div>
-                                            <div className="text-gray-700">{formatDate(row.submitted_at)}</div>
+                                            <div className="text-gray-700">
+                                                {currentTab === 'liquidations'
+                                                    ? formatDate(row.updated_at)
+                                                    : formatDate(row.submitted_at)}
+                                            </div>
                                             <div className="text-gray-700 font-semibold">
-                                                {isProcurementRequest(row)
-                                                    ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : 'N/A'))
-                                                    : (row.form_type === 'Budget PCV'
-                                                        ? (row.status === 'approved' ? (row.pcv_no || 'Pending Code') : 'N/A')
-                                                        : (row.request_code || (row.status === 'approved' ? 'Pending Code' : 'N/A')))}
+                                                {currentTab === 'liquidations'
+                                                    ? row.pcv_no
+                                                    : (isProcurementRequest(row)
+                                                        ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : 'N/A'))
+                                                        : (row.form_type === 'Budget PCV'
+                                                            ? (row.status === 'approved' ? (row.pcv_no || 'Pending Code') : 'N/A')
+                                                            : (row.request_code || (row.status === 'approved' ? 'Pending Code' : 'N/A'))))}
                                             </div>
                                             <div>
                                                 <button 
                                                     onClick={() => openModal(row)}
                                                     className="bg-[#091538] text-white font-bold px-4 py-1 rounded-lg hover:opacity-90 transition"
                                                 >
-                                                    View
+                                                    {currentTab === 'liquidations' ? 'View' : 'View'}
                                                 </button>
                                             </div>
                                         </div>
@@ -576,7 +699,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                 <div className="p-8">
                                     {/* Check if this is a Budget PCV */}
                                     {isBudgetRequest(selectedRequest) ? (
-                                        <div className="space-y-6">
+                                        <div className="space-y-6" id="budget-form-modal">
                                             <div className="grid grid-cols-2 gap-6">
                                                 <div>
                                                     <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Request ID</label>
@@ -587,6 +710,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     <p className={`text-lg font-bold mt-2 px-4 py-2 rounded-full inline-block ${
                                                         selectedRequest.status === 'submitted' ? 'bg-yellow-100 text-yellow-800' :
                                                         selectedRequest.status === 'approved' ? 'bg-green-100 text-green-800' :
+                                                        selectedRequest.status === 'liquidated' ? 'bg-blue-100 text-blue-800' :
                                                         'bg-red-100 text-red-800'
                                                     }`}>
                                                         {selectedRequest.status.charAt(0).toUpperCase() + selectedRequest.status.slice(1)}
@@ -677,12 +801,13 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                         />
                                                     </div>
                                                     <div>
-                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason</label>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason <span className="text-red-500">*</span></label>
                                                         <textarea
                                                             value={budgetRejectReason}
                                                             onChange={(e) => setBudgetRejectReason(e.target.value)}
                                                             className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
                                                             rows={2}
+                                                            required
                                                         />
                                                     </div>
                                                 </div>
@@ -714,13 +839,161 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             )}
 
+                                            <div
+                                                id="budget-print-document"
+                                                style={{
+                                                    position: 'absolute',
+                                                    left: '-9999px',
+                                                    top: '0',
+                                                    width: '794px',
+                                                    minHeight: '1123px',
+                                                    background: '#ffffff',
+                                                    color: '#000000',
+                                                    border: '2px solid #111827',
+                                                    margin: '0 auto',
+                                                    padding: '16px',
+                                                    fontSize: '12px',
+                                                    lineHeight: '1.4',
+                                                    fontFamily: 'Times New Roman, Times, serif',
+                                                    boxSizing: 'border-box',
+                                                }}
+                                            >
+                                                    <div style={{ border: '2px solid #111827' }}>
+                                                        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr' }}>
+                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
+                                                                <div style={{ textAlign: 'center', fontWeight: '700', fontSize: '14px' }}>PETTY CASH VOUCHER</div>
+                                                                <div style={{ marginTop: '6px' }}><strong>Entity Name:</strong> {budgetDetails?.entity_name || 'DEPT. OF MIGRANT WORKERS RO X'}</div>
+                                                                <div style={{ marginTop: '4px' }}><strong>Fund Cluster:</strong> {budgetDetails?.fund_cluster || 'Regular Agency Fund'}</div>
+                                                            </div>
+                                                            <div style={{ padding: '8px' }}>
+                                                                <div><strong>No.:</strong> {budgetDetails?.pcv_no || selectedRequest.pcv_no || ''}</div>
+                                                                <div style={{ marginTop: '6px' }}><strong>Date:</strong> {formatDate(budgetDetails?.pcv_date || selectedRequest.submitted_at)}</div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', borderTop: '1px solid #111827' }}>
+                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
+                                                                <div><strong>Payee/Office:</strong> {budgetDetails?.payee_office || ''}</div>
+                                                                <div style={{ marginTop: '4px' }}><strong>Address:</strong> {budgetDetails?.address || ''}</div>
+                                                            </div>
+                                                            <div style={{ padding: '8px' }}>
+                                                                <div><strong>Responsibility Center Code:</strong></div>
+                                                                <div style={{ marginTop: '4px' }}>{budgetDetails?.responsibility_center_code || ''}</div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '1px solid #111827' }}>
+                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
+                                                                <div style={{ fontStyle: 'italic', fontWeight: '700' }}>I. To be filled out upon request</div>
+                                                            </div>
+                                                            <div style={{ padding: '8px' }}>
+                                                                <div style={{ fontStyle: 'italic', fontWeight: '700' }}>II. To be filled out upon liquidation</div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '2px solid #111827' }}>
+                                                            <div style={{ borderRight: '1px solid #111827' }}>
+                                                                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', borderBottom: '1px solid #111827' }}>
+                                                                    <div style={{ padding: '8px', fontWeight: '700', textAlign: 'center' }}>Particulars</div>
+                                                                    <div style={{ padding: '8px', fontWeight: '700', textAlign: 'center', borderLeft: '1px solid #111827' }}>Amount</div>
+                                                                </div>
+                                                                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', minHeight: '30px' }}>
+                                                                    <div style={{ padding: '6px 8px' }}>{(budgetDetails?.particulars || [])[0] || ''}</div>
+                                                                    <div style={{ padding: '6px 8px', borderLeft: '1px solid #111827', textAlign: 'right' }}>
+                                                                        {(budgetDetails?.amounts || [])[0] ? `₱${parseFloat((budgetDetails?.amounts || [])[0]).toFixed(2)}` : ''}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                            <div style={{ padding: '10px' }}>
+                                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '8px', columnGap: '12px', alignItems: 'center' }}>
+                                                                    <div style={{ fontWeight: '700' }}>Total Amount Granted</div>
+                                                                    <div>₱{parseFloat(budgetDetails?.total_amount_granted || 0).toFixed(2)}</div>
+                                                                    <div style={{ fontWeight: '700' }}>Total Amount Paid per OR/Invoice No.</div>
+                                                                    <div>₱{parseFloat(budgetDetails?.or_invoice_no || 0).toFixed(2)}</div>
+                                                                    <div style={{ fontWeight: '700', textAlign: 'center' }}>Amount Refunded/(Reimbursed)</div>
+                                                                    <div>₱{parseFloat(budgetDetails?.amount_refunded || 0).toFixed(2)}</div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '1px solid #111827' }}>
+                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
+                                                                <div><strong>A</strong> Requested by:</div>
+                                                                <div style={{ marginTop: '24px', textAlign: 'center' }}>
+                                                                    <div style={{ fontWeight: '700' }}>{budgetDetails?.requested_by_name || ''}</div>
+                                                                    <div style={{ fontSize: '11px' }}>Name of Requestor</div>
+                                                                </div>
+                                                                <div style={{ marginTop: '16px' }}><strong>Approved by:</strong></div>
+                                                                <div style={{ marginTop: '24px', textAlign: 'center' }}>
+                                                                    <div style={{ fontWeight: '700' }}>{budgetDetails?.approved_by_name || ''}</div>
+                                                                    <div style={{ fontSize: '11px' }}>Name of Immediate Supervisor</div>
+                                                                </div>
+                                                            </div>
+                                                            <div style={{ padding: '8px' }}>
+                                                                <div><strong>C</strong></div>
+                                                                <div style={{ marginTop: '12px' }}>{parseFloat(budgetDetails?.amount_refunded || 0) > 0 ? '☑' : '☐'} Received Refund</div>
+                                                                <div style={{ marginTop: '12px' }}>
+                                                                    {parseFloat(budgetDetails?.amount_refunded || 0) <= 0 && selectedRequest.status === 'liquidated' ? '☑' : '☐'} Reimbursement Paid
+                                                                </div>
+                                                                <div style={{ marginTop: '40px', textAlign: 'center' }}>
+                                                                    <div style={{ fontWeight: '700' }}>{budgetDetails?.paid_by_name || ''}</div>
+                                                                    <div style={{ fontSize: '11px' }}>Petty Cash Custodian</div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '1px solid #111827' }}>
+                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
+                                                                <div><strong>B</strong> Paid by:</div>
+                                                                <div style={{ marginTop: '28px', textAlign: 'center' }}>
+                                                                    <div style={{ fontWeight: '700' }}>{budgetDetails?.paid_by_name || ''}</div>
+                                                                    <div style={{ fontSize: '11px' }}>Petty Cash Custodian</div>
+                                                                </div>
+                                                                <div style={{ marginTop: '18px' }}><strong>Cash Received by:</strong></div>
+                                                                <div style={{ marginTop: '20px', textAlign: 'center' }}>
+                                                                    <div style={{ fontWeight: '700', marginBottom: '4px' }}>{budgetDetails?.payee_name || budgetDetails?.cash_received_by || ''}</div>
+                                                                    <div style={{ borderTop: '1px solid #111827', margin: '0 60px' }}></div>
+                                                                    <div style={{ fontSize: '11px', marginTop: '4px' }}>Payee</div>
+                                                                </div>
+                                                                <div style={{ marginTop: '10px' }}><strong>Date:</strong> {formatDate(budgetDetails?.payee_date)}</div>
+                                                            </div>
+                                                            <div style={{ padding: '8px' }}>
+                                                                <div><strong>D</strong></div>
+                                                                <div style={{ marginTop: '12px' }}>{selectedRequest.status === 'liquidated' ? '☑' : '☐'} Liquidation Submitted</div>
+                                                                <div style={{ marginTop: '12px' }}>{selectedRequest.status === 'liquidated' ? '☑' : '☐'} Reimbursement Received by:</div>
+                                                                <div style={{ marginTop: '20px', textAlign: 'center' }}>
+                                                                    <div style={{ fontWeight: '700', marginBottom: '4px' }}>{budgetDetails?.payee_name || budgetDetails?.cash_received_by || ''}</div>
+                                                                    <div style={{ borderTop: '1px solid #111827', margin: '0 60px' }}></div>
+                                                                    <div style={{ fontSize: '11px', marginTop: '4px' }}>Payee</div>
+                                                                </div>
+                                                                <div style={{ marginTop: '10px' }}><strong>Date:</strong> {formatDate(budgetDetails?.payee_date)}</div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                            </div>
+
                                             {selectedRequest.status !== 'submitted' && (
                                                 <div className="flex gap-4 pt-6 border-t border-gray-200">
                                                     <button
                                                         onClick={closeModal}
-                                                        className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                        className="flex-1 bg-gray-600 text-white font-black py-3 rounded-lg hover:bg-gray-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                        disabled={pdfLoading}
                                                     >
                                                         Close
+                                                    </button>
+                                                    <button
+                                                        onClick={handlePrintBudgetPdf}
+                                                        className="flex-1 bg-blue-600 text-white font-black py-3 rounded-lg hover:bg-blue-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                        disabled={pdfLoading}
+                                                    >
+                                                        {pdfLoading ? 'Generating...' : 'Print PDF'}
+                                                    </button>
+                                                    <button
+                                                        onClick={handleDownloadBudgetPdf}
+                                                        className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                        disabled={pdfLoading}
+                                                    >
+                                                        {pdfLoading ? 'Generating...' : 'Download PDF'}
                                                     </button>
                                                 </div>
                                             )}
@@ -849,6 +1122,14 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                                 >
                                                                     Close
                                                                 </button>
+                                                                {isBudgetRequest(selectedRequest) && (
+                                                                    <Link
+                                                                        href={`/employee/budget/request/${selectedRequest.id}`}
+                                                                        className="flex-1 bg-blue-600 text-white font-black py-3 rounded-lg hover:bg-blue-700 transition-all uppercase tracking-widest text-center"
+                                                                    >
+                                                                        View Full Form
+                                                                    </Link>
+                                                                )}
                                                                 <button
                                                                     type="button"
                                                                     onClick={handlePrintPdf}
@@ -918,6 +1199,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     selectedRequest.status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
                                                     selectedRequest.status === 'approved' ? 'bg-green-100 text-green-800' :
                                                     selectedRequest.status === 'rejected' ? 'bg-red-100 text-red-800' :
+                                                    selectedRequest.status === 'liquidated' ? 'bg-blue-100 text-blue-800' :
                                                     'bg-purple-100 text-purple-800'
                                                 }`}>
                                                     {selectedRequest.status.charAt(0).toUpperCase() + selectedRequest.status.slice(1)}

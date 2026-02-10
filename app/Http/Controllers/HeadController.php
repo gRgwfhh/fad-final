@@ -46,6 +46,7 @@ class HeadController extends Controller
             'first_name' => 'required|string|max:50',
             'last_name' => 'required|string|max:50',
             'department' => 'required|string|max:100',
+            'designation_id' => 'nullable|exists:designations,id',
             'email' => ['required', 'email', Rule::unique('heads', 'email')],
             'password' => 'required|confirmed|min:8',
         ]);
@@ -54,6 +55,7 @@ class HeadController extends Controller
             'first_name' => $request->input('first_name'),
             'last_name' => $request->input('last_name'),
             'department' => $request->input('department'),
+            'designation_id' => $request->input('designation_id'),
             'email' => $request->input('email'),
             'password' => Hash::make($request->input('password')),
             'created_at' => now(),

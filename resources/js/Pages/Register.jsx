@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link, Head, useForm } from '@inertiajs/react';
+import DesignationDropdown from '../Components/DesignationDropdown';
 
 export default function Register() {
     const { data, setData, post, processing, errors } = useForm({
@@ -8,6 +9,7 @@ export default function Register() {
         dob: '',
         place_of_birth: '',
         contact: '',
+        designation_id: '',
         email: '', 
         password: '',
         password_confirmation: '',
@@ -69,6 +71,16 @@ export default function Register() {
                         onChange={e => setData('contact', e.target.value)} 
                     />
                     {errors.contact && <p className="text-red-500 text-sm mt-1">{errors.contact}</p>}
+
+                    <div className="w-full">
+                        <label className="block text-sm font-semibold text-gray-700 mb-2">Designation</label>
+                        <DesignationDropdown 
+                            value={data.designation_id}
+                            onChange={(id) => setData('designation_id', id)}
+                            placeholder="Select designation..."
+                        />
+                        {errors.designation_id && <p className="text-red-500 text-sm mt-1">{errors.designation_id}</p>}
+                    </div>
 
                     <input 
                         type="email" 
