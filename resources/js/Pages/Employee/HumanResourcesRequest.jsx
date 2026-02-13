@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Head, useForm } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 import * as XLSX from 'xlsx';
 import { Document, Packer, Paragraph, HeadingLevel } from 'docx';
@@ -560,17 +561,6 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                     unreadNotifications={unreadNotifications}
                 />
 
-                {/* Back Arrow Button */}
-                <button
-                    onClick={() => window.history.back()}
-                    className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
-                    aria-label="Back to previous page"
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                    </svg>
-                </button>
-
                 {/* Success Toast Notification */}
                 {successMessage && (
                     <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
@@ -621,6 +611,10 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                 <main className="w-full px-10 py-12">
                     <form onSubmit={handleSubmit}>
                         <div ref={formRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-8">
+                            <button type="button" onClick={() => window.history.back()} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                                <ArrowLeft className="w-4 h-4" />
+                                <span>Back to Dashboard</span>
+                            </button>
                             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                                 <div>
                                     <h2 className="text-2xl font-black text-[#091538]">Human Resources Request</h2>

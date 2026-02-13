@@ -1,5 +1,6 @@
 import React from 'react';
 import { Head, useForm, usePage } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import Header from '../Components/Header';
 import DesignationDropdown from '../Components/DesignationDropdown';
 
@@ -34,17 +35,6 @@ export default function RegisterHead() {
         <div className="min-h-screen bg-[#091538]" style={{ fontFamily: "'Montserrat', sans-serif" }}>
             <Head title="Head Registration - FAD Portal" />
 
-            {/* Back Arrow Button */}
-            <a
-                href="/admin/dashboard"
-                className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
-                aria-label="Back to Admin Dashboard"
-            >
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                </svg>
-            </a>
-
             <Header
                 user={admin}
                 role="admin"
@@ -53,6 +43,10 @@ export default function RegisterHead() {
 
             <main className="flex items-center justify-center py-10 px-6">
                 <div className="bg-white w-full max-w-lg p-10 rounded-2xl shadow-2xl">
+                    <a href="/admin/dashboard" className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                        <ArrowLeft className="w-4 h-4" />
+                        <span>Back to Admin Dashboard</span>
+                    </a>
                     <h1 className="text-4xl font-black text-[#091538] mb-2 uppercase tracking-tight">Head Account</h1>
                     <p className="text-gray-400 font-bold mb-8 text-sm uppercase">Administrative Access Only</p>
 

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Head, Link } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import Header from '../Components/Header';
 
 export default function ReviewLog({ head, reviewLogData = [] }) {
@@ -108,17 +109,6 @@ export default function ReviewLog({ head, reviewLogData = [] }) {
             <Head title="Review Log" />
             
             <div className="min-h-screen" style={{ backgroundColor: '#091538' }}>
-                {/* Back Arrow Button */}
-                <Link
-                    href="/head_dashboard"
-                    className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
-                    aria-label="Back to previous page"
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                    </svg>
-                </Link>
-
                 {/* Header Component */}
                 <Header
                     user={head}
@@ -128,6 +118,10 @@ export default function ReviewLog({ head, reviewLogData = [] }) {
 
                 {/* Main Content Area */}
                 <div className="pt-12 px-6 pb-8">
+                    <Link href="/head_dashboard" className="flex items-center gap-1 text-sm text-gray-300 hover:text-blue-400 mb-6 transition-colors">
+                        <ArrowLeft className="w-4 h-4" />
+                        <span>Back to Dashboard</span>
+                    </Link>
                     <div className="w-full">
                         {/* Title Section with Form Buttons */}
                         <div className="mb-8 flex items-center justify-between">

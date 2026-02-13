@@ -413,22 +413,15 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                     </div>
                 )}
 
-                {/* Back Arrow Button */}
-                <button
-                    onClick={() => router.visit(isHead ? '/head/requests' : '/employee_dashboard')}
-                    className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
-                    aria-label="Back to previous page"
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                    </svg>
-                </button>
-
                 <main className="w-full px-10 py-12">
                     <form onSubmit={handleSubmit} className="space-y-6">
                         <fieldset disabled={isFormReadOnly} className={isFormReadOnly ? 'opacity-70' : ''}>
                             {/* PCV Form */}
                             <div ref={documentRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-6">
+                            <button type="button" onClick={() => router.visit(isHead ? '/head/requests' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                                <ArrowLeft className="w-4 h-4" />
+                                <span>Back to Dashboard</span>
+                            </button>
                             {/* Header Section */}
                             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b-2 border-gray-300 pb-6">
                                 <div>

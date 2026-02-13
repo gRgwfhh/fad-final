@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Head } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 
 export default function ForgotPassword() {
     const [email, setEmail] = useState('');
@@ -66,13 +67,11 @@ export default function ForgotPassword() {
         <div className="bg-[#091538] h-screen w-screen flex items-center justify-center relative" style={{ fontFamily: "'Montserrat', sans-serif" }}>
             <Head title="Reset Password - Document Request Portal" />
 
-            <a href="/login" className="absolute top-8 left-8 bg-white rounded-full p-2 shadow-lg hover:bg-gray-100 transition-all">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                </svg>
-            </a>
-
             <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-10">
+                <a href="/login" className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-4 transition-colors">
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Back to Login</span>
+                </a>
                 <h1 className="text-3xl font-black text-[#091538] mb-6 uppercase tracking-wide">Reset Password</h1>
 
                 {message !== '' && (

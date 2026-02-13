@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Head, router } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 
 const UNIT_OPTIONS = [
@@ -269,19 +270,12 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                 unreadNotifications={unreadNotifications}
             />
 
-            {/* Back Arrow Button */}
-            <button
-                onClick={() => router.visit('/employee_dashboard')}
-                className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
-                aria-label="Back to previous page"
-            >
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                </svg>
-            </button>
-
             <main className="w-full px-8 py-10">
                 <div className="bg-white rounded-3xl shadow-2xl p-8">
+                    <button onClick={() => router.visit('/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                        <ArrowLeft className="w-4 h-4" />
+                        <span>Back to Dashboard</span>
+                    </button>
                     <div className="mb-6">
                         <h2 className="text-3xl font-black italic text-gray-900 mb-1">REQUEST FOR QUOTATION</h2>
                         <p className="text-sm text-gray-600">Based on Approved PR: {procurementRequest.pr_number}</p>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Head, usePage } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 
 export default function ManageAccounts() {
@@ -25,17 +26,6 @@ export default function ManageAccounts() {
         <div className="min-h-screen bg-[#091538]" style={{ fontFamily: "'Montserrat', sans-serif" }}>
             <Head title="Manage Accounts" />
 
-            {/* Back Arrow Button */}
-            <a
-                href="/admin/dashboard"
-                className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
-                aria-label="Back to Admin Dashboard"
-            >
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                </svg>
-            </a>
-
             <Header
                 user={admin}
                 role="admin"
@@ -43,6 +33,10 @@ export default function ManageAccounts() {
             />
 
             <main className="px-10 py-10">
+                <a href="/admin/dashboard" className="flex items-center gap-1 text-sm text-gray-300 hover:text-blue-400 mb-6 transition-colors">
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Back to Admin Dashboard</span>
+                </a>
                 {/* Toggle/Tab Buttons */}
                 <div className="max-w-6xl mx-auto mb-8 flex items-center justify-between">
                     {/* Tab Buttons */}

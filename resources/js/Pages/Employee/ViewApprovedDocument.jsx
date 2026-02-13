@@ -39,18 +39,14 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                 />
 
                 <main className="w-full px-4 py-6">
-                    <Link
-                        href="/employee_dashboard"
-                        className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg hover:shadow-xl transform hover:scale-110"
-                        aria-label="Back to Employee Dashboard"
-                    >
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                        </svg>
-                    </Link>
-
                     {/* Centered Modal-Style Container */}
                     <div className="max-w-5xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden border-4 border-gray-200">
+                        <div className="px-8 pt-6 pb-2">
+                            <Link href="/employee_dashboard" className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-4 transition-colors">
+                                <ArrowLeft className="w-4 h-4" />
+                                <span>Back to Dashboard</span>
+                            </Link>
+                        </div>
                         {/* Header Bar */}
                         <div className="bg-gradient-to-r from-[#091538] to-[#0a1f50] text-white px-8 py-6 flex items-center gap-4">
                             <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -641,11 +637,9 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                             <div className="mt-8 flex justify-between items-center bg-gray-100 rounded-xl p-6 border border-gray-300">
                                 <Link
                                     href="/employee_dashboard"
-                                    className="bg-gradient-to-r from-gray-600 to-gray-700 hover:from-gray-700 hover:to-gray-800 text-white font-bold py-4 px-10 rounded-xl transition-all shadow-lg hover:shadow-xl flex items-center gap-3 transform hover:scale-105"
+                                    className="flex items-center gap-2 text-sm text-gray-600 hover:text-blue-600 transition-colors font-medium"
                                 >
-                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                                    </svg>
+                                    <ArrowLeft className="w-4 h-4" />
                                     Back to Dashboard
                                 </Link>
                                 

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
@@ -241,16 +242,11 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                     />
 
                     <main className="max-w-6xl mx-auto mt-6 px-8 py-10">
-                    <button
-                        onClick={() => window.history.back()}
-                        className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
-                        aria-label="Back to previous page"
-                    >
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                        </svg>
-                    </button>
                         <div className="bg-white rounded-3xl shadow-2xl p-8">
+                            <button onClick={() => window.history.back()} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                                <ArrowLeft className="w-4 h-4" />
+                                <span>Back to Dashboard</span>
+                            </button>
                             <h1 className="text-3xl font-bold text-[#091538] mb-8">Requisition and Issue Slip (RIS)</h1>
 
                             <form onSubmit={handleSubmit}>
