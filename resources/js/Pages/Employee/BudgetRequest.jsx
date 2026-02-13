@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Head, router } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';

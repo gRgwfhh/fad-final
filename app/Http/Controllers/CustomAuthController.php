@@ -619,13 +619,28 @@ class CustomAuthController extends Controller
         $id = $request->session()->get('user_id');
 
         if ($role === 'employee') {
-            $emp = DB::table('employees')->where('id', $id)->first();
+            $emp = DB::table('employees')
+                ->leftJoin('designations', 'employees.designation_id', '=', 'designations.id')
+                ->select('employees.*', 'designations.name as designation_name')
+                ->where('employees.id', $id)
+                ->first();
         } else {
-            $emp = DB::table('heads')->where('id', $id)->first();
+            $emp = DB::table('heads')
+                ->leftJoin('designations', 'heads.designation_id', '=', 'designations.id')
+                ->select('heads.*', 'designations.name as designation_name')
+                ->where('heads.id', $id)
+                ->first();
         }
 
         if (! $emp) {
             return redirect('/login');
+        }
+
+        $designationName = null;
+        if (!empty($emp->designation_id)) {
+            $designationName = DB::table('designations')
+                ->where('id', $emp->designation_id)
+                ->value('name');
         }
 
         $employee = [
@@ -639,6 +654,7 @@ class CustomAuthController extends Controller
             'place_of_birth' => $emp->place_of_birth ?? null,
             'profile_image' => $emp->profile_image ?? null,
             'e_signature' => $emp->e_signature ?? null,
+            'designation' => $designationName,
         ];
 
         $notifRole = ($role === 'employee') ? 'employee' : 'head';
@@ -665,13 +681,28 @@ class CustomAuthController extends Controller
         $id = $request->session()->get('user_id');
 
         if ($role === 'employee') {
-            $emp = DB::table('employees')->where('id', $id)->first();
+            $emp = DB::table('employees')
+                ->leftJoin('designations', 'employees.designation_id', '=', 'designations.id')
+                ->select('employees.*', 'designations.name as designation_name')
+                ->where('employees.id', $id)
+                ->first();
         } else {
-            $emp = DB::table('heads')->where('id', $id)->first();
+            $emp = DB::table('heads')
+                ->leftJoin('designations', 'heads.designation_id', '=', 'designations.id')
+                ->select('heads.*', 'designations.name as designation_name')
+                ->where('heads.id', $id)
+                ->first();
         }
 
         if (! $emp) {
             return redirect('/login');
+        }
+
+        $designationName = null;
+        if (!empty($emp->designation_id)) {
+            $designationName = DB::table('designations')
+                ->where('id', $emp->designation_id)
+                ->value('name');
         }
 
         $employee = [
@@ -685,6 +716,7 @@ class CustomAuthController extends Controller
             'place_of_birth' => $emp->place_of_birth ?? null,
             'profile_image' => $emp->profile_image ?? null,
             'e_signature' => $emp->e_signature ?? null,
+            'designation' => $designationName,
         ];
 
         $notifRole = ($role === 'employee') ? 'employee' : 'head';
@@ -711,13 +743,28 @@ class CustomAuthController extends Controller
         $id = $request->session()->get('user_id');
 
         if ($role === 'employee') {
-            $emp = DB::table('employees')->where('id', $id)->first();
+            $emp = DB::table('employees')
+                ->leftJoin('designations', 'employees.designation_id', '=', 'designations.id')
+                ->select('employees.*', 'designations.name as designation_name')
+                ->where('employees.id', $id)
+                ->first();
         } else {
-            $emp = DB::table('heads')->where('id', $id)->first();
+            $emp = DB::table('heads')
+                ->leftJoin('designations', 'heads.designation_id', '=', 'designations.id')
+                ->select('heads.*', 'designations.name as designation_name')
+                ->where('heads.id', $id)
+                ->first();
         }
 
         if (! $emp) {
             return redirect('/login');
+        }
+
+        $designationName = null;
+        if (!empty($emp->designation_id)) {
+            $designationName = DB::table('designations')
+                ->where('id', $emp->designation_id)
+                ->value('name');
         }
 
         $employee = [
@@ -731,6 +778,7 @@ class CustomAuthController extends Controller
             'place_of_birth' => $emp->place_of_birth ?? null,
             'profile_image' => $emp->profile_image ?? null,
             'e_signature' => $emp->e_signature ?? null,
+            'designation' => $designationName ?? $emp->designation_name ?? $emp->designation ?? null,
         ];
 
         // Get employee's supplies requests
@@ -749,6 +797,7 @@ class CustomAuthController extends Controller
         return Inertia::render('Employee/SuppliesPage', [
             'employee' => $employee,
             'mySuppliesRequests' => $mySuppliesRequests,
+            'role' => $role,
             'unreadNotifications' => $unreadCount,
         ]);
     }
@@ -848,6 +897,7 @@ class CustomAuthController extends Controller
             'place_of_birth' => $emp->place_of_birth ?? null,
             'profile_image' => $emp->profile_image ?? null,
             'e_signature' => $emp->e_signature ?? null,
+            'designation' => $emp->designation_name ?? null,
         ];
 
         $notifRole = ($role === 'employee') ? 'employee' : 'head';

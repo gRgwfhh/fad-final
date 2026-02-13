@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 
 class SuppliesController extends Controller
@@ -33,7 +34,7 @@ class SuppliesController extends Controller
             // Create supplies request record
             $request_id = DB::table('supplies_requests')->insertGetId([
                 'user_id' => $userId,
-                'ris_no' => 'PENDING',
+                'ris_no' => uniqid('PENDING-'),
                 'entity_name' => $validated['entityName'],
                 'division' => $validated['division'],
                 'office' => $validated['office'],
@@ -81,41 +82,95 @@ class SuppliesController extends Controller
     public function approveRequest(Request $request)
     {
         try {
-            $validated = $request->validate([
-                'request_id' => 'required|integer|exists:supplies_requests,id',
-                'notes' => 'nullable|string',
-            ]);
-
+            // Check user authentication FIRST
             $userId = $request->session()->get('user_id');
+            if (!$userId) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Your session has expired. Please log in again and try again.'], 401);
+                }
+                return redirect('/login');
+            }
 
-            // Update supplies request status
+            // Validate with custom error responses
+            try {
+                $validated = $request->validate([
+                    'request_id' => 'required|integer|exists:supplies_requests,id',
+                    'notes' => 'nullable|string',
+                    'items' => 'nullable|array',
+                    'items.*.stockAvailable' => 'required_with:items|string',
+                    'items.*.issueQty' => 'required_with:items|string',
+                    'items.*.remarks' => 'required_with:items|string',
+                ]);
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Validation failed: ' . implode(', ', $e->errors()['request_id'] ?? ['Invalid request ID'])], 422);
+                }
+                throw $e;
+            }
+
+            // Get supplies request
+            $suppliesRequest = DB::table('supplies_requests')->where('id', $validated['request_id'])->first();
+
+            // Get head info
+            $head = DB::table('heads')->where('id', $userId)->first();
+            if ($head) {
+                $headName = trim(($head->first_name ?? '') . ' ' . ($head->last_name ?? ''));
+                $headName = $headName ?: 'Supplies Head';
+                $headDesignation = $head->designation ?? 'Supplies Head';
+            } else {
+                $headName = 'Supplies Head';
+                $headDesignation = 'Supplies Head';
+            }
+
+            // Generate RIS No
             $approvedCount = DB::table('supplies_requests')->where('status', 'approved')->count();
             $risNo = date('Y') . '-' . str_pad($approvedCount + 1, 5, '0', STR_PAD_LEFT);
 
-            $head = DB::table('heads')->where('id', $userId)->first();
-            $headName = $head ? trim($head->first_name.' '.$head->last_name) : 'Head';
+            $approvedBy = ['printedName' => $headName, 'designation' => $headDesignation, 'date' => now()->toDateString()];
+            $issuedBy = ['printedName' => $headName, 'designation' => $headDesignation, 'date' => now()->toDateString()];
+            $receivedBy = ['printedName' => $headName, 'designation' => $headDesignation, 'date' => now()->toDateString()];
 
-            $approvedBy = ['printedName' => $headName, 'designation' => 'Supplies Head', 'date' => now()->toDateString()];
-            $issuedBy = ['printedName' => $headName, 'designation' => 'Supplies Head', 'date' => now()->toDateString()];
-            $receivedBy = ['printedName' => $headName, 'designation' => 'Supplies Head', 'date' => now()->toDateString()];
+            // Get the items data from the request or use existing items
+            $items = $validated['items'] ?? [];
+            
+            // If items are provided, merge them with existing items to preserve all fields
+            if (!empty($items) && !empty($suppliesRequest->items)) {
+                $existingItems = json_decode($suppliesRequest->items, true) ?? [];
+                // Merge provided items with existing items to preserve original fields
+                foreach ($items as $key => $item) {
+                    if (isset($existingItems[$key])) {
+                        // Preserve original fields and update with new stock data
+                        $items[$key] = array_merge($existingItems[$key], $item);
+                    }
+                }
+            } elseif (empty($items)) {
+                // If no items provided, use existing items
+                $items = json_decode($suppliesRequest->items, true) ?? [];
+            }
+
+            // Check if user exists in users table before setting approved_by_id
+            $userExists = DB::table('users')->where('id', $userId)->exists();
+
+            // Update supplies request
+            $updateData = [
+                'ris_no' => $risNo,
+                'status' => 'approved',
+                'approved_by' => json_encode($approvedBy),
+                'issued_by' => json_encode($issuedBy),
+                'received_by' => json_encode($receivedBy),
+                'items' => json_encode($items),
+                'approval_notes' => $validated['notes'] ?? null,
+                'updated_at' => now(),
+            ];
+            
+            // Only set approved_by_id if user exists in users table
+            if ($userExists) {
+                $updateData['approved_by_id'] = $userId;
+            }
 
             DB::table('supplies_requests')
                 ->where('id', $validated['request_id'])
-                ->update([
-                    'ris_no' => $risNo,
-                    'status' => 'approved',
-                    'approved_by_id' => $userId,
-                    'approved_by' => json_encode($approvedBy),
-                    'issued_by' => json_encode($issuedBy),
-                    'received_by' => json_encode($receivedBy),
-                    'approval_notes' => $validated['notes'],
-                    'updated_at' => now(),
-                ]);
-
-            // Get the original requester
-            $suppliesRequest = DB::table('supplies_requests')
-                ->where('id', $validated['request_id'])
-                ->first();
+                ->update($updateData);
 
             // Notify the requester
             DB::table('notifications')->insert([
@@ -123,7 +178,7 @@ class SuppliesController extends Controller
                 'recipient_id' => $suppliesRequest->user_id,
                 'type' => 'supplies_approved',
                 'title' => 'RIS Approved',
-                'message' => 'Your RIS (Requisition and Issue Slip) has been approved. RIS No: '.$risNo,
+                'message' => 'Your RIS (Requisition and Issue Slip) has been approved. RIS No: ' . $risNo,
                 'related_request_id' => $validated['request_id'],
                 'is_read' => false,
                 'created_at' => now(),
@@ -134,13 +189,13 @@ class SuppliesController extends Controller
                 return response()->json(['success' => true, 'ris_no' => $risNo]);
             }
 
-            return redirect()->back()->with('success', 'RIS approved successfully! RIS No: '.$risNo);
+            return redirect()->back()->with('success', 'RIS approved successfully! RIS No: ' . $risNo);
         } catch (\Exception $e) {
             if ($request->expectsJson()) {
-                return response()->json(['success' => false, 'error' => 'Failed to approve RIS: '.$e->getMessage()], 500);
+                return response()->json(['success' => false, 'error' => 'Error: ' . $e->getMessage()], 500);
             }
 
-            return redirect()->back()->with('error', 'Failed to approve RIS: '.$e->getMessage());
+            return redirect()->back()->with('error', 'Failed to approve RIS: ' . $e->getMessage());
         }
     }
 
@@ -148,12 +203,38 @@ class SuppliesController extends Controller
     public function rejectRequest(Request $request)
     {
         try {
-            $validated = $request->validate([
-                'request_id' => 'required|integer|exists:supplies_requests,id',
-                'reason' => 'required|string',
-            ]);
-
+            // Check user authentication FIRST
             $userId = $request->session()->get('user_id');
+            if (!$userId) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Your session has expired. Please log in again and try again.'], 401);
+                }
+                return redirect('/login');
+            }
+
+            // Validate with custom error responses
+            try {
+                $validated = $request->validate([
+                    'request_id' => 'required|integer|exists:supplies_requests,id',
+                    'reason' => 'required|string',
+                ]);
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                if ($request->expectsJson()) {
+                    $errors = $e->errors();
+                    $errorMsg = 'Validation failed';
+                    if (isset($errors['request_id'])) {
+                        $errorMsg = implode(', ', $errors['request_id']);
+                    }
+                    if (isset($errors['reason'])) {
+                        $errorMsg = implode(', ', $errors['reason']);
+                    }
+                    return response()->json(['success' => false, 'error' => $errorMsg], 422);
+                }
+                throw $e;
+            }
+
+            // Get supplies request
+            $suppliesRequest = DB::table('supplies_requests')->where('id', $validated['request_id'])->first();
 
             // Update supplies request status
             DB::table('supplies_requests')
@@ -165,18 +246,13 @@ class SuppliesController extends Controller
                     'updated_at' => now(),
                 ]);
 
-            // Get the original requester
-            $suppliesRequest = DB::table('supplies_requests')
-                ->where('id', $validated['request_id'])
-                ->first();
-
             // Notify the requester
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $suppliesRequest->user_id,
                 'type' => 'supplies_rejected',
                 'title' => 'RIS Rejected',
-                'message' => 'Your RIS (Requisition and Issue Slip) has been rejected',
+                'message' => 'Your RIS (Requisition and Issue Slip) has been rejected. Reason: ' . $validated['reason'],
                 'related_request_id' => $validated['request_id'],
                 'is_read' => false,
                 'created_at' => now(),
@@ -190,10 +266,10 @@ class SuppliesController extends Controller
             return redirect()->back()->with('success', 'RIS rejected successfully!');
         } catch (\Exception $e) {
             if ($request->expectsJson()) {
-                return response()->json(['success' => false, 'error' => 'Failed to reject RIS: '.$e->getMessage()], 500);
+                return response()->json(['success' => false, 'error' => 'Error: ' . $e->getMessage()], 500);
             }
 
-            return redirect()->back()->with('error', 'Failed to reject RIS: '.$e->getMessage());
+            return redirect()->back()->with('error', 'Failed to reject RIS: ' . $e->getMessage());
         }
     }
 

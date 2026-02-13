@@ -13,6 +13,8 @@ export default function SuppliesRequests({ head, suppliesRequests = [], unreadNo
     const [pdfLoading, setPdfLoading] = useState(false);
     const [approvalNotes, setApprovalNotes] = useState('');
     const [rejectReason, setRejectReason] = useState('');
+    const [itemsApprovalData, setItemsApprovalData] = useState([]);
+    const [successMessage, setSuccessMessage] = useState('');
 
     const allRequests = suppliesRequests || [];
 
@@ -45,6 +47,19 @@ export default function SuppliesRequests({ head, suppliesRequests = [], unreadNo
             const response = await fetch(`/supplies/details/${request.id}`);
             const data = await response.json();
             setSuppliesDetails(data);
+            
+            // Only initialize items approval data for pending requests
+            if (request.status === 'submitted' && data.items) {
+                setItemsApprovalData(data.items.map(item => ({
+                    ...item,
+                    stockAvailable: item.stockAvailable || '',
+                    issueQty: item.issueQty || '',
+                    remarks: item.remarks || '',
+                })));
+            } else {
+                // For approved/rejected, don't populate itemsApprovalData
+                setItemsApprovalData([]);
+            }
         } catch (error) {
             console.error('Failed to fetch request details:', error);
         }
@@ -56,6 +71,7 @@ export default function SuppliesRequests({ head, suppliesRequests = [], unreadNo
         setSuppliesDetails(null);
         setApprovalNotes('');
         setRejectReason('');
+        setItemsApprovalData([]);
     };
 
     // Handle ESC key to close modal
@@ -70,70 +86,173 @@ export default function SuppliesRequests({ head, suppliesRequests = [], unreadNo
         return () => document.removeEventListener('keydown', handleEscKey);
     }, [showModal]);
 
+    // Auto-dismiss success message after 2.5 seconds
+    useEffect(() => {
+        if (!successMessage) return;
+        const timer = setTimeout(() => setSuccessMessage(''), 2500);
+        return () => clearTimeout(timer);
+    }, [successMessage]);
+
     const handleApprove = async () => {
-        if (!selectedRequest) return;
+        if (!selectedRequest) {
+            alert('Please select a RIS request to approve');
+            return;
+        }
+
+        if (!selectedRequest.id) {
+            alert('Invalid RIS request ID');
+            return;
+        }
+
+        // Validate that Stock Available, Issue Qty, and Remarks are filled for all items
+        if (itemsApprovalData.length > 0) {
+            for (let i = 0; i < itemsApprovalData.length; i++) {
+                const item = itemsApprovalData[i];
+                if (!item.stockAvailable || (item.stockAvailable !== 'Yes' && item.stockAvailable !== 'No')) {
+                    alert(`Item ${i + 1} (${item.description}): Stock Available must be either "Yes" or "No"`);
+                    return;
+                }
+                if (!item.issueQty || item.issueQty.toString().trim() === '') {
+                    alert(`Item ${i + 1} (${item.description}): Issue Qty is required`);
+                    return;
+                }
+                if (!item.remarks || item.remarks.toString().trim() === '') {
+                    alert(`Item ${i + 1} (${item.description}): Remarks is required`);
+                    return;
+                }
+            }
+        }
 
         setActionLoading(true);
         try {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+            if (!csrfToken) {
+                alert('Security token not found. Please refresh the page.');
+                setActionLoading(false);
+                return;
+            }
+
             const response = await fetch('/supplies/approve', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
                 },
                 body: JSON.stringify({
                     request_id: selectedRequest.id,
-                    notes: approvalNotes,
+                    notes: approvalNotes.trim(),
+                    items: itemsApprovalData,
                 }),
+                credentials: 'include',
             });
 
+            const contentType = response.headers.get('content-type');
+            if (!contentType || !contentType.includes('application/json')) {
+                alert('Server returned invalid response. Please try again.');
+                console.error('Invalid content type:', contentType);
+                return;
+            }
+
             const data = await response.json();
-            if (data.success) {
-                alert(`RIS approved successfully! RIS No: ${data.ris_no}`);
+            
+            if (response.status === 401) {
+                alert(data.error || 'Your session has expired. Please log in again.');
+                window.location.href = '/login';
+                return;
+            }
+
+            if (!response.ok) {
+                alert(data.error || `HTTP Error ${response.status}: Failed to approve RIS`);
+                return;
+            }
+
+            if (data.success && data.ris_no) {
+                // Show success notification
+                setSuccessMessage(`✓ RIS Approved Successfully! RIS No: ${data.ris_no}`);
                 closeModal();
-                window.location.reload();
+                setTimeout(() => window.location.reload(), 1500);
             } else {
-                alert(data.error || 'Failed to approve RIS');
+                alert(data.error || 'Failed to approve RIS: Unknown error');
             }
         } catch (error) {
             console.error('Error approving RIS:', error);
-            alert('An error occurred while approving RIS');
+            alert(`An error occurred while approving RIS: ${error.message || error}`);
         } finally {
             setActionLoading(false);
         }
     };
 
     const handleReject = async () => {
-        if (!selectedRequest || !rejectReason.trim()) {
+        if (!selectedRequest) {
+            alert('Please select a RIS request to reject');
+            return;
+        }
+
+        if (!selectedRequest.id) {
+            alert('Invalid RIS request ID');
+            return;
+        }
+
+        if (!rejectReason.trim()) {
             alert('Please provide a reason for rejection');
             return;
         }
 
         setActionLoading(true);
         try {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+            if (!csrfToken) {
+                alert('Security token not found. Please refresh the page.');
+                setActionLoading(false);
+                return;
+            }
+
             const response = await fetch('/supplies/reject', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
                 },
                 body: JSON.stringify({
                     request_id: selectedRequest.id,
-                    reason: rejectReason,
+                    reason: rejectReason.trim(),
                 }),
+                credentials: 'include',
             });
 
+            const contentType = response.headers.get('content-type');
+            if (!contentType || !contentType.includes('application/json')) {
+                alert('Server returned invalid response. Please try again.');
+                console.error('Invalid content type:', contentType);
+                return;
+            }
+
             const data = await response.json();
+            
+            if (response.status === 401) {
+                alert(data.error || 'Your session has expired. Please log in again.');
+                window.location.href = '/login';
+                return;
+            }
+
+            if (!response.ok) {
+                alert(data.error || `HTTP Error ${response.status}: Failed to reject RIS`);
+                return;
+            }
+
             if (data.success) {
-                alert('RIS rejected successfully!');
+                // Show success notification
+                setSuccessMessage('✓ RIS Rejected Successfully!');
                 closeModal();
-                window.location.reload();
+                setTimeout(() => window.location.reload(), 1500);
             } else {
-                alert(data.error || 'Failed to reject RIS');
+                alert(data.error || 'Failed to reject RIS: Unknown error');
             }
         } catch (error) {
             console.error('Error rejecting RIS:', error);
-            alert('An error occurred while rejecting RIS');
+            alert(`An error occurred while rejecting RIS: ${error.message || error}`);
         } finally {
             setActionLoading(false);
         }
@@ -195,6 +314,12 @@ export default function SuppliesRequests({ head, suppliesRequests = [], unreadNo
                     accountLabel="Head Account"
                     unreadNotifications={unreadNotifications}
                 />
+
+                {successMessage && (
+                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
+                        {successMessage}
+                    </div>
+                )}
 
                 <main className="w-full px-8 py-12">
                     <div className="bg-white rounded-3xl shadow-2xl p-8">
@@ -352,17 +477,71 @@ export default function SuppliesRequests({ head, suppliesRequests = [], unreadNo
                                                             <th className="border border-gray-300 p-3 text-left">Unit</th>
                                                             <th className="border border-gray-300 p-3 text-left">Description</th>
                                                             <th className="border border-gray-300 p-3 text-left">Req. Qty</th>
-                                                            <th className="border border-gray-300 p-3 text-left">Issue Qty</th>
+                                                            <th className="border border-gray-300 p-3 text-left">Stock Available *</th>
+                                                            <th className="border border-gray-300 p-3 text-left">Issue Qty *</th>
+                                                            <th className="border border-gray-300 p-3 text-left">Remarks *</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
-                                                        {(suppliesDetails.items || []).map((item, idx) => (
+                                                        {(itemsApprovalData.length > 0 ? itemsApprovalData : suppliesDetails.items || []).map((item, idx) => (
                                                             <tr key={idx}>
                                                                 <td className="border border-gray-300 p-3">{item.stockNo}</td>
                                                                 <td className="border border-gray-300 p-3">{item.unit}</td>
                                                                 <td className="border border-gray-300 p-3">{item.description}</td>
                                                                 <td className="border border-gray-300 p-3">{item.requisitionQty}</td>
-                                                                <td className="border border-gray-300 p-3">{item.issueQty}</td>
+                                                                <td className="border border-gray-300 p-3">
+                                                                    {selectedRequest?.status === 'submitted' ? (
+                                                                        <select
+                                                                            value={itemsApprovalData[idx]?.stockAvailable || ''}
+                                                                            onChange={(e) => {
+                                                                                const newItems = [...itemsApprovalData];
+                                                                                newItems[idx] = { ...newItems[idx], stockAvailable: e.target.value };
+                                                                                setItemsApprovalData(newItems);
+                                                                            }}
+                                                                            className="w-full border border-gray-300 rounded px-2 py-1"
+                                                                        >
+                                                                            <option value="">-- Select --</option>
+                                                                            <option value="Yes">Yes</option>
+                                                                            <option value="No">No</option>
+                                                                        </select>
+                                                                    ) : (
+                                                                        item.stockAvailable || '-'
+                                                                    )}
+                                                                </td>
+                                                                <td className="border border-gray-300 p-3">
+                                                                    {selectedRequest?.status === 'submitted' ? (
+                                                                        <input
+                                                                            type="text"
+                                                                            value={itemsApprovalData[idx]?.issueQty || ''}
+                                                                            onChange={(e) => {
+                                                                                const newItems = [...itemsApprovalData];
+                                                                                newItems[idx] = { ...newItems[idx], issueQty: e.target.value };
+                                                                                setItemsApprovalData(newItems);
+                                                                            }}
+                                                                            className="w-full border border-gray-300 rounded px-2 py-1"
+                                                                            placeholder="Enter issue qty"
+                                                                        />
+                                                                    ) : (
+                                                                        item.issueQty || '-'
+                                                                    )}
+                                                                </td>
+                                                                <td className="border border-gray-300 p-3">
+                                                                    {selectedRequest?.status === 'submitted' ? (
+                                                                        <input
+                                                                            type="text"
+                                                                            value={itemsApprovalData[idx]?.remarks || ''}
+                                                                            onChange={(e) => {
+                                                                                const newItems = [...itemsApprovalData];
+                                                                                newItems[idx] = { ...newItems[idx], remarks: e.target.value };
+                                                                                setItemsApprovalData(newItems);
+                                                                            }}
+                                                                            className="w-full border border-gray-300 rounded px-2 py-1"
+                                                                            placeholder="Enter remarks"
+                                                                        />
+                                                                    ) : (
+                                                                        item.remarks || '-'
+                                                                    )}
+                                                                </td>
                                                             </tr>
                                                         ))}
                                                     </tbody>
@@ -437,7 +616,9 @@ export default function SuppliesRequests({ head, suppliesRequests = [], unreadNo
                                                             <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'left' }}>Unit</th>
                                                             <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'left' }}>Description</th>
                                                             <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'left' }}>Requisition Qty</th>
+                                                            <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'left' }}>Stock Available</th>
                                                             <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'left' }}>Issue Qty</th>
+                                                            <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'left' }}>Remarks</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -447,7 +628,9 @@ export default function SuppliesRequests({ head, suppliesRequests = [], unreadNo
                                                                 <td style={{ border: '1px solid #000', padding: '8px' }}>{item.unit}</td>
                                                                 <td style={{ border: '1px solid #000', padding: '8px' }}>{item.description}</td>
                                                                 <td style={{ border: '1px solid #000', padding: '8px' }}>{item.requisitionQty}</td>
-                                                                <td style={{ border: '1px solid #000', padding: '8px' }}>{item.issueQty}</td>
+                                                                <td style={{ border: '1px solid #000', padding: '8px' }}>{item.stockAvailable || ''}</td>
+                                                                <td style={{ border: '1px solid #000', padding: '8px' }}>{item.issueQty || ''}</td>
+                                                                <td style={{ border: '1px solid #000', padding: '8px' }}>{item.remarks || ''}</td>
                                                             </tr>
                                                         ))}
                                                     </tbody>

@@ -5,32 +5,38 @@ import Header from '../../Components/Header';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 
-const createEmptyItem = () => ({
-    stockNo: '',
+const createEmptyItem = (stockNo = '') => ({
+    stockNo,
     unit: '',
     description: '',
     requisitionQty: '',
-    stockAvailable: 'No',
-    issueQty: '',
-    remarks: '',
 });
 
-export default function SuppliesPage({ employee, mySuppliesRequests = [], unreadNotifications = 0 }) {
+const normalizeStockNumbers = (items) => items.map((item, index) => ({
+    ...item,
+    stockNo: String(index + 1),
+}));
+
+export default function SuppliesPage({ employee, mySuppliesRequests = [], unreadNotifications = 0, role = 'employee' }) {
     const formRef = useRef(null);
+    const fundClusterOptions = ['Regular Agency Fund'];
+    const isHead = role === 'head';
     const [showPdfPreview, setShowPdfPreview] = useState(false);
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
     const [showRequestsList, setShowRequestsList] = useState(false);
     const [selectedViewRequest, setSelectedViewRequest] = useState(null);
     const [viewRequestDetails, setViewRequestDetails] = useState(null);
+    const [offices, setOffices] = useState([]);
+    const [successMessage, setSuccessMessage] = useState('');
     const [formData, setFormData] = useState({
         entityName: 'DEPARTMENT OF MIGRANT WORKERS - REGION X',
-        division: '',
+        division: 'Regional Office 10',
         office: '',
-        fundCluster: '',
-        responsibilityCenterCode: '',
+        fundCluster: 'Regular Agency Fund',
+        responsibilityCenterCode: '40-001-030-00010',
         risNo: '',
         purpose: '',
-        items: [createEmptyItem()],
+        items: [createEmptyItem('1')],
         requestedBy: {
             signature: '',
             printedName: '',
@@ -62,14 +68,36 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
         const fullName = [employee.first_name, employee.middle_name, employee.last_name]
             .filter(Boolean)
             .join(' ');
+        const designationName = employee.designation || employee.designation_name || '';
         setFormData((prev) => ({
             ...prev,
             requestedBy: {
                 ...prev.requestedBy,
                 printedName: fullName,
+                designation: designationName,
             },
         }));
     }, [employee]);
+
+    useEffect(() => {
+        const fetchOffices = async () => {
+            try {
+                const response = await fetch('/api/offices');
+                const data = await response.json();
+                setOffices(data);
+            } catch (error) {
+                console.error('Error fetching offices:', error);
+            }
+        };
+        fetchOffices();
+    }, []);
+
+    useEffect(() => {
+        if (!successMessage) return;
+        const timer = setTimeout(() => setSuccessMessage(''), 2500);
+        return () => clearTimeout(timer);
+    }, [successMessage]);
+
 
     const handleItemChange = (index, key, value) => {
         const updatedItems = [...formData.items];
@@ -78,16 +106,19 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
     };
 
     const handleAddItemRow = () => {
+        const nextItems = normalizeStockNumbers([...formData.items, createEmptyItem()]);
         setFormData({
             ...formData,
-            items: [...formData.items, createEmptyItem()],
+            items: nextItems,
         });
     };
 
     const handleRemoveItemRow = (index) => {
         if (formData.items.length > 1) {
-            const updatedItems = formData.items.filter((_, i) => i !== index);
+            const updatedItems = normalizeStockNumbers(formData.items.filter((_, i) => i !== index));
             setFormData({ ...formData, items: updatedItems });
+        } else {
+            alert('You must have at least one item in the table.');
         }
     };
 
@@ -145,10 +176,67 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
 
     const handleSubmit = (e) => {
         e.preventDefault();
-        router.post('/supplies/submit', formData, {
+        const resolvedDesignation = formData.requestedBy.designation || employee?.designation || employee?.designation_name || '';
+        const payload = {
+            ...formData,
+            requestedBy: {
+                ...formData.requestedBy,
+                designation: resolvedDesignation,
+            },
+        };
+        if (!formData.entityName.trim()) {
+            alert('Please fill in the Entity Name.');
+            return;
+        }
+        if (!formData.fundCluster.trim()) {
+            alert('Please select the Fund Cluster.');
+            return;
+        }
+        if (!formData.division.trim()) {
+            alert('Please fill in the Division.');
+            return;
+        }
+        if (!formData.responsibilityCenterCode.trim()) {
+            alert('Please fill in the Responsibility Center Code.');
+            return;
+        }
+        if (!formData.office.trim()) {
+            alert('Please select the Office.');
+            return;
+        }
+        if (!formData.purpose.trim()) {
+            alert('Please provide the Purpose.');
+            return;
+        }
+        if (!formData.requestedBy.printedName.trim()) {
+            alert('Requested by name is required.');
+            return;
+        }
+        if (!resolvedDesignation.trim()) {
+            alert('Requested by designation is required.');
+            return;
+        }
+        if (!formData.requestedBy.date.trim()) {
+            alert('Requested by date is required.');
+            return;
+        }
+
+        const hasItems = formData.items.some((item) => (
+            item.description?.trim() ||
+            item.stockNo?.trim() ||
+            item.requisitionQty?.toString().trim()
+        ));
+        if (!hasItems) {
+            alert('Please add at least one item in the table.');
+            return;
+        }
+
+        router.post('/supplies/submit', payload, {
             onSuccess: () => {
-                alert('RIS submitted successfully!');
-                window.location.reload();
+                setSuccessMessage('RIS submitted successfully!');
+                setTimeout(() => {
+                    window.location.href = '/employee_dashboard';
+                }, 1500);
             },
             onError: () => {
                 alert('Error submitting RIS. Please try again.');
@@ -243,12 +331,18 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                 <div className="bg-[#091538] min-h-screen text-gray-900" style={{ fontFamily: "'Montserrat', sans-serif" }}>
                     <Header
                         user={employee}
-                        role="employee"
-                        accountLabel="Employee Account"
+                        role={role}
+                        accountLabel={isHead ? 'Head Account' : 'Employee Account'}
                         unreadNotifications={unreadNotifications}
                     />
 
-                    <main className="max-w-6xl mx-auto mt-6 px-8 py-10">
+                    {successMessage && (
+                        <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
+                            {successMessage}
+                        </div>
+                    )}
+
+                    <main className="w-full px-8 py-10">
                         <div className="bg-white rounded-3xl shadow-2xl p-8">
                             <button onClick={() => window.history.back()} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
                                 <ArrowLeft className="w-4 h-4" />
@@ -265,49 +359,66 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
 
                                     <div className="grid md:grid-cols-2 gap-6">
                                         <div>
-                                            <label className="text-sm font-semibold">Entity Name</label>
+                                            <label className="text-sm font-semibold">Entity Name <span className="text-red-500">*</span></label>
                                             <input
                                                 type="text"
                                                 value={formData.entityName}
                                                 onChange={(e) => setFormData({ ...formData, entityName: e.target.value })}
                                                 className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                required
                                             />
                                         </div>
                                         <div>
-                                            <label className="text-sm font-semibold">Fund Cluster</label>
-                                            <input
-                                                type="text"
+                                            <label className="text-sm font-semibold">Fund Cluster <span className="text-red-500">*</span></label>
+                                            <select
                                                 value={formData.fundCluster}
                                                 onChange={(e) => setFormData({ ...formData, fundCluster: e.target.value })}
-                                                className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                                            />
+                                                disabled={!isHead}
+                                                className={`mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm ${!isHead ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+                                                required
+                                            >
+                                                {fundClusterOptions.map((option) => (
+                                                    <option key={option} value={option}>{option}</option>
+                                                ))}
+                                            </select>
                                         </div>
                                         <div>
-                                            <label className="text-sm font-semibold">Division</label>
+                                            <label className="text-sm font-semibold">Division <span className="text-red-500">*</span></label>
                                             <input
                                                 type="text"
                                                 value={formData.division}
                                                 onChange={(e) => setFormData({ ...formData, division: e.target.value })}
-                                                className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                readOnly
+                                                className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
+                                                required
                                             />
                                         </div>
                                         <div>
-                                            <label className="text-sm font-semibold">Responsibility Center Code</label>
+                                            <label className="text-sm font-semibold">Responsibility Center Code <span className="text-red-500">*</span></label>
                                             <input
                                                 type="text"
                                                 value={formData.responsibilityCenterCode}
                                                 onChange={(e) => setFormData({ ...formData, responsibilityCenterCode: e.target.value })}
-                                                className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                readOnly
+                                                className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
+                                                required
                                             />
                                         </div>
                                         <div>
-                                            <label className="text-sm font-semibold">Office</label>
-                                            <input
-                                                type="text"
+                                            <label className="text-sm font-semibold">Office <span className="text-red-500">*</span></label>
+                                            <select
                                                 value={formData.office}
                                                 onChange={(e) => setFormData({ ...formData, office: e.target.value })}
                                                 className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                                            />
+                                                required
+                                            >
+                                                <option value="">-- Select an Office --</option>
+                                                {offices.map((office) => (
+                                                    <option key={office.id} value={office.name}>
+                                                        {office.name}
+                                                    </option>
+                                                ))}
+                                            </select>
                                         </div>
                                         <div>
                                             <label className="text-sm font-semibold">RIS No. (auto-generated on approval)</label>
@@ -322,6 +433,16 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                         </div>
                                     </div>
 
+                                    <div className="flex justify-end mb-3">
+                                        <button
+                                            type="button"
+                                            onClick={handleAddItemRow}
+                                            className="bg-[#091538] text-white px-4 py-2 rounded-lg text-xs font-bold"
+                                        >
+                                            + Add Row
+                                        </button>
+                                    </div>
+
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-sm border border-black">
                                             <thead>
@@ -330,9 +451,6 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                                     <th className="border border-black p-2">Unit</th>
                                                     <th className="border border-black p-2">Description</th>
                                                     <th className="border border-black p-2">Req Qty</th>
-                                                    <th className="border border-black p-2" colSpan={2}>Stock Available</th>
-                                                    <th className="border border-black p-2">Issue Qty</th>
-                                                    <th className="border border-black p-2">Remarks</th>
                                                     <th className="border border-black p-2">Action</th>
                                                 </tr>
                                             </thead>
@@ -343,7 +461,7 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                                             <input
                                                                 type="text"
                                                                 value={item.stockNo}
-                                                                onChange={(e) => handleItemChange(idx, 'stockNo', e.target.value)}
+                                                                readOnly
                                                                 className="w-full border-0 bg-transparent focus:outline-none"
                                                             />
                                                         </td>
@@ -371,100 +489,50 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                                                 className="w-full border-0 bg-transparent focus:outline-none text-right"
                                                             />
                                                         </td>
-                                                        <td className="border border-black p-2">
-                                                            <label className="flex items-center gap-2 text-sm">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={item.stockAvailable === 'Yes'}
-                                                                    onChange={(e) => handleItemChange(idx, 'stockAvailable', e.target.checked ? 'Yes' : 'No')}
-                                                                    className="h-4 w-4"
-                                                                />
-                                                                <span>Yes</span>
-                                                            </label>
-                                                        </td>
-                                                        <td className="border border-black p-2">
-                                                            <label className="flex items-center gap-2 text-sm">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={item.stockAvailable === 'No'}
-                                                                    onChange={(e) => handleItemChange(idx, 'stockAvailable', e.target.checked ? 'No' : 'Yes')}
-                                                                    className="h-4 w-4"
-                                                                />
-                                                                <span>No</span>
-                                                            </label>
-                                                        </td>
-                                                        <td className="border border-black p-2">
-                                                            <input
-                                                                type="number"
-                                                                value={item.issueQty}
-                                                                onChange={(e) => handleItemChange(idx, 'issueQty', e.target.value)}
-                                                                className="w-full border-0 bg-transparent focus:outline-none text-right"
-                                                            />
-                                                        </td>
-                                                        <td className="border border-black p-2">
-                                                            <input
-                                                                type="text"
-                                                                value={item.remarks}
-                                                                onChange={(e) => handleItemChange(idx, 'remarks', e.target.value)}
-                                                                className="w-full border-0 bg-transparent focus:outline-none"
-                                                            />
-                                                        </td>
-                                                        <td className="border border-black p-2">
+                                                        <td className="border border-black p-2 text-center">
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleRemoveItemRow(idx)}
-                                                                className="px-3 py-1 text-sm text-white bg-red-600 hover:bg-red-700 rounded"
+                                                                className="text-red-600 hover:text-red-800 font-bold text-lg"
+                                                                title="Remove row"
                                                             >
-                                                                Remove
+                                                                ✕
                                                             </button>
                                                         </td>
                                                     </tr>
                                                 ))}
                                             </tbody>
                                         </table>
-                                        <div className="mt-3">
-                                            <button
-                                                type="button"
-                                                onClick={handleAddItemRow}
-                                                className="px-3 py-1 text-sm text-white"
-                                                style={{ backgroundColor: '#091538' }}
-                                            >
-                                                + Add Row
-                                            </button>
-                                        </div>
                                     </div>
 
                                     <div>
-                                        <label className="text-sm font-semibold">Purpose</label>
+                                        <label className="text-sm font-semibold">Purpose <span className="text-red-500">*</span></label>
                                         <textarea
                                             value={formData.purpose}
                                             onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
                                             className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm min-h-[80px]"
+                                            required
                                         />
                                     </div>
 
                                     <div className="grid md:grid-cols-4 gap-4">
                                         <div>
-                                            <label className="text-sm font-semibold">Requested by</label>
+                                            <label className="text-sm font-semibold">Requested by <span className="text-red-500">*</span></label>
                                             <input
                                                 type="text"
                                                 value={formData.requestedBy.printedName}
-                                                onChange={(e) => setFormData({
-                                                    ...formData,
-                                                    requestedBy: { ...formData.requestedBy, printedName: e.target.value }
-                                                })}
-                                                className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                readOnly
+                                                className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
                                                 placeholder="Printed Name"
+                                                required
                                             />
                                             <input
                                                 type="text"
                                                 value={formData.requestedBy.designation}
-                                                onChange={(e) => setFormData({
-                                                    ...formData,
-                                                    requestedBy: { ...formData.requestedBy, designation: e.target.value }
-                                                })}
-                                                className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                readOnly
+                                                className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
                                                 placeholder="Designation"
+                                                required
                                             />
                                             <input
                                                 type="date"
@@ -474,6 +542,7 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                                     requestedBy: { ...formData.requestedBy, date: e.target.value }
                                                 })}
                                                 className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                required
                                             />
                                         </div>
                                         <div>
