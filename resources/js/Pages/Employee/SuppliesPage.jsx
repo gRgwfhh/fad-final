@@ -84,6 +84,13 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
         });
     };
 
+    const handleRemoveItemRow = (index) => {
+        if (formData.items.length > 1) {
+            const updatedItems = formData.items.filter((_, i) => i !== index);
+            setFormData({ ...formData, items: updatedItems });
+        }
+    };
+
     const handleGeneratePdfPreview = async () => {
         try {
             const canvas = await html2canvas(formRef.current, {
@@ -326,6 +333,7 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                                     <th className="border border-black p-2" colSpan={2}>Stock Available</th>
                                                     <th className="border border-black p-2">Issue Qty</th>
                                                     <th className="border border-black p-2">Remarks</th>
+                                                    <th className="border border-black p-2">Action</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
@@ -400,6 +408,15 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                                                 onChange={(e) => handleItemChange(idx, 'remarks', e.target.value)}
                                                                 className="w-full border-0 bg-transparent focus:outline-none"
                                                             />
+                                                        </td>
+                                                        <td className="border border-black p-2">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRemoveItemRow(idx)}
+                                                                className="px-3 py-1 text-sm text-white bg-red-600 hover:bg-red-700 rounded"
+                                                            >
+                                                                Remove
+                                                            </button>
                                                         </td>
                                                     </tr>
                                                 ))}
