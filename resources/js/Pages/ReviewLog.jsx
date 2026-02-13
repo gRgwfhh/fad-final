@@ -111,7 +111,8 @@ export default function ReviewLog({ head, reviewLogData = [] }) {
                 {/* Back Arrow Button */}
                 <Link
                     href="/head_dashboard"
-                    className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                    className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                    aria-label="Back to previous page"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />

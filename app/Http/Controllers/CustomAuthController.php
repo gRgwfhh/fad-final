@@ -1860,6 +1860,7 @@ class CustomAuthController extends Controller
                 'submitted_at' => $procurementRequest->submitted_at,
                 'approved_at' => $procurementRequest->approved_at,
                 'completed_at' => $procurementRequest->completed_at,
+                'rejection_reason' => $procurementRequest->rejection_reason ?? null,
             ];
 
             return Inertia::render('Employee/ViewApprovedDocument', [
@@ -1890,6 +1891,7 @@ class CustomAuthController extends Controller
                 'approved_at' => $generalRequest->approved_at ?? null,
                 'completed_at' => $generalRequest->completed_at,
                 'admin_notes' => $generalRequest->admin_notes,
+                'rejection_reason' => $generalRequest->rejection_reason ?? null,
             ];
 
             return Inertia::render('Employee/ViewApprovedDocument', [
@@ -1938,5 +1940,84 @@ class CustomAuthController extends Controller
 
         $route = $routes[$normalizedDept] ?? '/employee_dashboard';
         return redirect($route);
+    }
+
+    /**
+     * Render employee review log where they can track their own requests
+     */
+    public function employeeReviewLog(Request $request)
+    {
+        if ($request->session()->get('role') !== 'employee') {
+            return redirect('/login');
+        }
+
+        $employeeId = $request->session()->get('user_id');
+
+        $e = DB::table('employees')->where('id', $employeeId)->first();
+
+        if (!$e) {
+            return redirect('/login');
+        }
+
+        $employee = [
+            'id' => $e->id,
+            'first_name' => $e->first_name,
+            'last_name' => $e->last_name,
+            'email' => $e->email,
+            'profile_image' => $e->profile_image ?? null,
+            'position' => $e->position ?? '',
+        ];
+
+        // Fetch all requests for this employee from the requests table
+        $generalRequests = DB::table('requests')
+            ->where('employee_id', $employeeId)
+            ->select(
+                'id',
+                'title',
+                'form_type',
+                'description',
+                'status',
+                'submitted_at',
+                'completed_at',
+                'admin_notes'
+            )
+            ->orderBy('submitted_at', 'desc')
+            ->get()
+            ->map(function ($item) {
+                return [
+                    'id' => $item->id,
+                    'title' => $item->title ?? 'Untitled Request',
+                    'form_type' => $item->form_type ?? 'General',
+                    'description' => $item->description ?? '',
+                    'status' => $item->status ?? 'pending',
+                    'submitted_at' => $item->submitted_at ? date('Y-m-d', strtotime($item->submitted_at)) : 'N/A',
+                    'submitted_at_time' => $item->submitted_at ? date('Y-m-d H:i:s', strtotime($item->submitted_at)) : '',
+                    'completed_at' => $item->completed_at ? date('Y-m-d', strtotime($item->completed_at)) : null,
+                    'admin_notes' => $item->admin_notes ?? '',
+                ];
+            });
+
+        // Group requests by status
+        $requestsByStatus = [
+            'pending' => $generalRequests->where('status', 'pending')->values()->all(),
+            'approved' => $generalRequests->where('status', 'approved')->values()->all(),
+            'rejected' => $generalRequests->where('status', 'rejected')->values()->all(),
+            'completed' => $generalRequests->where('status', 'completed')->values()->all(),
+        ];
+
+        // Calculate statistics
+        $statistics = [
+            'total' => count($generalRequests),
+            'pending' => count($requestsByStatus['pending']),
+            'approved' => count($requestsByStatus['approved']),
+            'rejected' => count($requestsByStatus['rejected']),
+            'completed' => count($requestsByStatus['completed']),
+        ];
+
+        return Inertia::render('EmployeeReviewLog', [
+            'employee' => $employee,
+            'requestsByStatus' => $requestsByStatus,
+            'statistics' => $statistics,
+        ]);
     }
 }

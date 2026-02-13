@@ -21,6 +21,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         notes: '',
     });
     const [budgetRejectReason, setBudgetRejectReason] = useState('');
+    const [hrRejectReason, setHrRejectReason] = useState('');
     const documentRef = useRef(null);
     const pdfUrlRef = useRef(null);
 
@@ -69,6 +70,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
             notes: '',
         });
         setBudgetRejectReason('');
+        setHrRejectReason('');
         if (pdfPreviewUrl) {
             URL.revokeObjectURL(pdfPreviewUrl);
             setPdfPreviewUrl(null);
@@ -350,8 +352,11 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         const isProcurement = isProcurementRequest(selectedRequest);
         const isBudget = isBudgetRequest(selectedRequest);
         
-        if (isBudget && !budgetRejectReason.trim()) {
-            setSuccessMessage('Decline reason is required for Budget PCV requests.');
+        // Require rejection reason for all request types
+        const rejectReason = isBudget ? budgetRejectReason : hrRejectReason;
+        
+        if (!rejectReason.trim()) {
+            setSuccessMessage('Decline reason is required. Please provide a reason for rejecting this request.');
             return;
         }
 
@@ -359,9 +364,10 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         try {
             const endpoint = isBudget ? '/budget/reject' : (isProcurement ? '/procurement/reject' : '/request/reject');
 
-            const payload = isBudget
-                ? { request_id: selectedRequest.id, reason: budgetRejectReason.trim() }
-                : { request_id: selectedRequest.id };
+            const payload = {
+                request_id: selectedRequest.id,
+                reason: rejectReason.trim()
+            };
             
             const response = await fetch(endpoint, {
                 method: 'POST',
@@ -500,7 +506,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                 {/* Back Arrow Button */}
                 <Link
                     href="/head_dashboard"
-                    className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                    className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -607,10 +613,10 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 {currentTab === 'liquidations'
                                                     ? row.pcv_no
                                                     : (isProcurementRequest(row)
-                                                        ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : 'N/A'))
+                                                        ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A')))
                                                         : (row.form_type === 'Budget PCV'
-                                                            ? (row.status === 'approved' ? (row.pcv_no || 'Pending Code') : 'N/A')
-                                                            : (row.request_code || (row.status === 'approved' ? 'Pending Code' : 'N/A'))))}
+                                                            ? (row.status === 'approved' ? (row.pcv_no || 'Pending Code') : (row.status === 'pending' ? 'Pending' : 'N/A'))
+                                                            : (row.request_code || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A')))))}
                                             </div>
                                             <div>
                                                 <button 
@@ -1396,28 +1402,41 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
                                         {/* Action Buttons for HR Requests */}
                                         {selectedRequest.status === 'pending' && (
-                                            <div className="flex gap-4 pt-6 border-t border-gray-200">
-                                                <button 
-                                                    onClick={closeModal}
-                                                    className="flex-1 bg-gray-500 text-white font-black py-3 rounded-lg hover:bg-gray-600 transition-all uppercase tracking-widest"
-                                                    disabled={actionLoading}
-                                                >
-                                                    Close
-                                                </button>
-                                                <button 
-                                                    onClick={handleReject}
-                                                    className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
-                                                    disabled={actionLoading}
-                                                >
-                                                    {actionLoading ? 'Processing...' : 'Decline'}
-                                                </button>
-                                                <button 
-                                                    onClick={handleApprove}
-                                                    className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
-                                                    disabled={actionLoading}
-                                                >
-                                                    {actionLoading ? 'Processing...' : 'Approve'}
-                                                </button>
+                                            <div className="space-y-4 border-t border-gray-200 pt-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason <span className="text-red-500">*</span></label>
+                                                    <textarea
+                                                        value={hrRejectReason}
+                                                        onChange={(e) => setHrRejectReason(e.target.value)}
+                                                        placeholder="Provide a reason for declining this request (minimum 10 characters)..."
+                                                        className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                        rows={3}
+                                                        required
+                                                    />
+                                                </div>
+                                                <div className="flex gap-4">
+                                                    <button 
+                                                        onClick={closeModal}
+                                                        className="flex-1 bg-gray-500 text-white font-black py-3 rounded-lg hover:bg-gray-600 transition-all uppercase tracking-widest"
+                                                        disabled={actionLoading}
+                                                    >
+                                                        Close
+                                                    </button>
+                                                    <button 
+                                                        onClick={handleReject}
+                                                        className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                        disabled={actionLoading}
+                                                    >
+                                                        {actionLoading ? 'Processing...' : 'Decline'}
+                                                    </button>
+                                                    <button 
+                                                        onClick={handleApprove}
+                                                        className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                        disabled={actionLoading}
+                                                    >
+                                                        {actionLoading ? 'Processing...' : 'Approve'}
+                                                    </button>
+                                                </div>
                                             </div>
                                         )}
                                         {selectedRequest.status === 'approved' && (
@@ -1468,15 +1487,23 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                             </div>
                                         )}
                                         {selectedRequest.status === 'rejected' && (
-                                            <div className="flex gap-4 pt-6 border-t border-gray-200">
-                                                <button 
-                                                    onClick={closeModal}
-                                                    className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
-                                                >
-                                                    Close
-                                                </button>
-                                                <div className="flex-1 bg-red-100 text-red-800 font-black py-3 rounded-lg uppercase tracking-widest flex items-center justify-center">
-                                                    Rejected - No Actions Available
+                                            <div className="space-y-4 border-t border-gray-200 pt-6">
+                                                {selectedRequest.rejection_reason && (
+                                                    <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                                                        <label className="text-xs uppercase font-black text-red-700 tracking-widest">Reason for Decline</label>
+                                                        <p className="text-sm text-red-700 mt-2 leading-relaxed">{selectedRequest.rejection_reason}</p>
+                                                    </div>
+                                                )}
+                                                <div className="flex gap-4">
+                                                    <button 
+                                                        onClick={closeModal}
+                                                        className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                    >
+                                                        Close
+                                                    </button>
+                                                    <div className="flex-1 bg-red-100 text-red-800 font-black py-3 rounded-lg uppercase tracking-widest flex items-center justify-center">
+                                                        Rejected - No Actions Available
+                                                    </div>
                                                 </div>
                                             </div>
                                         )}

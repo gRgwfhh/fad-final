@@ -100,7 +100,7 @@ class BudgetController extends Controller
         }
     }
 
-    // Approve a budget request
+    // Approve a budget request with Atomic Counter logic to prevent duplicate PCV numbers
     public function approveRequest(Request $request)
     {
         try {
@@ -113,72 +113,127 @@ class BudgetController extends Controller
             ]);
 
             $userId = $request->session()->get('user_id');
-
-            // Get the current budget request
-            $budgetRequest = DB::table('budget_requests')
-                ->where('id', $validated['request_id'])
-                ->first();
-
-            // Generate PCV No. with format: PCV-CCCC-YYYY-MM-SSSS
-            // PCV = Prefix
-            // CCCC = Petty Cash Custodian Code (Responsibility Center Code)
-            // YYYY = Year
-            // MM = Month
-            // SSSS = Serial number (incremented for each month-year combination)
-            $custodianCode = substr($budgetRequest->responsibility_center_code, -4); // Last 4 digits
-            $year = date('Y');
-            $month = date('m');
             
-            // Count ALL budget requests (regardless of status) for this custodian in this month-year to generate serial number
-            // This prevents duplicate PCV numbers
-            $monthlyCount = DB::table('budget_requests')
-                ->where('responsibility_center_code', $budgetRequest->responsibility_center_code)
-                ->whereYear('created_at', $year)
-                ->whereMonth('created_at', $month)
-                ->whereNotNull('pcv_no')
-                ->where('pcv_no', '!=', 'PENDING%')
-                ->count();
+            // Retry logic for handling concurrent approvals
+            $maxRetries = 5;
+            $retryCount = 0;
+            $lastException = null;
             
-            $serialNumber = str_pad($monthlyCount + 1, 4, '0', STR_PAD_LEFT);
-            $pcvNo = 'PCV-' . $custodianCode . '-' . $year . '-' . $month . '-' . $serialNumber;
+            while ($retryCount < $maxRetries) {
+                try {
+                    // Use atomic transaction to prevent race conditions and duplicate PCV numbers
+                    $result = DB::transaction(function () use ($validated, $userId) {
+                        // 1. Lock the specific record being updated to prevent concurrent modifications
+                        $budgetRequest = DB::table('budget_requests')
+                            ->where('id', $validated['request_id'])
+                            ->lockForUpdate()
+                            ->first();
 
-            // Update budget request with approval details
-            // NOTE: Do NOT update approved_by_name and approved_by_position - these are filled in by the employee as the supervisor
-            DB::table('budget_requests')
-                ->where('id', $validated['request_id'])
-                ->update([
-                    'pcv_no' => $pcvNo,
-                    'fund_cluster' => $validated['fund_cluster'],
-                    'status' => 'approved',
-                    'approved_by_id' => $userId,
-                    'approval_notes' => $validated['notes'],
-                    'updated_at' => now(),
-                ]);
+                        if (!$budgetRequest) {
+                            throw new \Exception('Budget request not found');
+                        }
 
-            // Notify the requester (employee)
-            DB::table('notifications')->insert([
-                'recipient_role' => 'employee',
-                'recipient_id' => $budgetRequest->user_id,
-                'type' => 'budget_request_approved',
-                'title' => 'PCV Approved',
-                'message' => 'Your PCV (Petty Cash Voucher) has been approved! You may now fill out Section II. PCV No: ' . $pcvNo,
-                'related_request_id' => $validated['request_id'],
-                'is_read' => false,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+                        // Check if already approved
+                        if ($budgetRequest->status === 'approved') {
+                            throw new \Exception('This request has already been approved');
+                        }
 
-            if ($request->expectsJson()) {
-                return response()->json(['success' => true, 'pcv_no' => $pcvNo]);
+                        // 2. Generate unique PCV number with format: PCV-CCCC-YYYY-MM-SSSS
+                        // PCV = Prefix
+                        // CCCC = Petty Cash Custodian Code (Last 4 digits of Responsibility Center Code)
+                        // YYYY = Year
+                        // MM = Month
+                        // SSSS = Serial number (atomic counter incremented per month-year-custodian)
+                        
+                        $custodianCode = substr($budgetRequest->responsibility_center_code, -4);
+                        $year = date('Y');
+                        $month = date('m');
+                        
+                        // 3. Lock all budget requests to ensure sequential numbering
+                        // This aggressive locking prevents concurrent PCV generation for the same custodian
+                        $lastPcvSequence = DB::table('budget_requests')
+                            ->select(DB::raw('MAX(CAST(SUBSTRING(pcv_no, -4) AS UNSIGNED)) as max_sequence'))
+                            ->where('responsibility_center_code', $budgetRequest->responsibility_center_code)
+                            ->whereYear('created_at', $year)
+                            ->whereMonth('created_at', $month)
+                            ->whereNotNull('pcv_no')
+                            ->where('pcv_no', '!=', 'PENDING%')
+                            ->lockForUpdate()
+                            ->first();
+
+                        $sequence = 1;
+                        if ($lastPcvSequence && $lastPcvSequence->max_sequence) {
+                            $sequence = intval($lastPcvSequence->max_sequence) + 1;
+                        }
+
+                        // Ensure sequence doesn't exceed 4 digits
+                        if ($sequence > 9999) {
+                            throw new \Exception('PCV sequence number limit exceeded for this month');
+                        }
+
+                        $serialNumber = str_pad($sequence, 4, '0', STR_PAD_LEFT);
+                        $pcvNo = 'PCV-' . $custodianCode . '-' . $year . '-' . $month . '-' . $serialNumber;
+
+                        // 4. Update the budget request with the generated PCV number
+                        // This update happens within the transaction and lock context, ensuring atomicity
+                        DB::table('budget_requests')
+                            ->where('id', $validated['request_id'])
+                            ->update([
+                                'pcv_no' => $pcvNo,
+                                'fund_cluster' => $validated['fund_cluster'],
+                                'status' => 'approved',
+                                'approved_by_id' => $userId,
+                                'approval_notes' => $validated['notes'],
+                                'updated_at' => now(),
+                            ]);
+
+                        // 5. Create notification for the requester
+                        DB::table('notifications')->insert([
+                            'recipient_role' => 'employee',
+                            'recipient_id' => $budgetRequest->user_id,
+                            'type' => 'budget_request_approved',
+                            'title' => 'PCV Approved',
+                            'message' => 'Your PCV (Petty Cash Voucher) has been approved! You may now fill out Section II. PCV No: ' . $pcvNo,
+                            'related_request_id' => $validated['request_id'],
+                            'is_read' => false,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+
+                        return [
+                            'success' => true,
+                            'pcv_no' => $pcvNo,
+                            'request_id' => $validated['request_id'],
+                        ];
+                    });
+                    
+                    if ($request->expectsJson()) {
+                        return response()->json($result);
+                    }
+
+                    return redirect()->back()->with('success', 'PCV approved successfully! PCV No: ' . $result['pcv_no']);
+                } catch (\Illuminate\Database\QueryException $e) {
+                    $lastException = $e;
+                    // Check if it's a duplicate entry error
+                    if (str_contains($e->getMessage(), 'DUPLICATE') || str_contains($e->getMessage(), '1062')) {
+                        $retryCount++;
+                        if ($retryCount < $maxRetries) {
+                            // Wait before retrying to reduce lock contention
+                            usleep(100000 * $retryCount); // 100ms * retry count
+                            continue;
+                        }
+                    }
+                    throw $e;
+                }
             }
-
-            return redirect()->back()->with('success', 'PCV approved successfully! PCV No: ' . $pcvNo);
+            
+            throw $lastException ?? new \Exception('Failed to approve PCV after retries');
         } catch (\Exception $e) {
             if ($request->expectsJson()) {
-                return response()->json(['success' => false, 'error' => 'Failed to approve PCV: '.$e->getMessage()], 500);
+                return response()->json(['success' => false, 'error' => $e->getMessage()], 500);
             }
 
-            return redirect()->back()->with('error', 'Failed to approve PCV: '.$e->getMessage());
+            return redirect()->back()->with('error', 'Failed to approve PCV: ' . $e->getMessage());
         }
     }
 

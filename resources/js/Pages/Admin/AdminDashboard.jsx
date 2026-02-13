@@ -318,12 +318,15 @@ export default function AdminDashboard() {
                             ))}
                         </div>
                         <div className="px-8 pb-8">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                 <Link href="/admin/manage-accounts" className="bg-blue-600 text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-blue-700 transition">
                                     Manage Accounts
                                 </Link>
                                 <Link href="/admin/manage-designations" className="bg-purple-600 text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-purple-700 transition">
                                     Manage Designations
+                                </Link>
+                                <Link href="/admin/manage-offices" className="bg-teal-600 text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-teal-700 transition">
+                                    Manage Offices
                                 </Link>
                             </div>
                         </div>

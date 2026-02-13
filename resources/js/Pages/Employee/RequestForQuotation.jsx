@@ -18,6 +18,25 @@ const UNIT_OPTIONS = [
 
 export default function RequestForQuotation({ employee, procurementRequest, unreadNotifications = 0 }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [hasSubmitted, setHasSubmitted] = useState(false);
+    const [notice, setNotice] = useState(null);
+    const [selectedItemId, setSelectedItemId] = useState('');
+
+    useEffect(() => {
+        setNotice(null);
+    }, []);
+
+    useEffect(() => {
+        if (!notice) {
+            return undefined;
+        }
+
+        const timerId = setTimeout(() => {
+            setNotice(null);
+        }, 5000);
+
+        return () => clearTimeout(timerId);
+    }, [notice]);
 
     const parseFormData = () => {
         try {
@@ -38,15 +57,7 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
         businessName: '',
         date: new Date().toISOString().split('T')[0],
         address: '',
-        items: prItems.map((item, index) => ({
-            seqNo: (index + 1).toString(),
-            stockNo: item.stockNo || '',
-            qty: item.quantity || '',
-            unit: item.unit || '',
-            description: item.description || '',
-            unitCost: item.unitCost || '',
-            totalCost: item.totalCost || '',
-        })),
+        items: [],
         canvassedBy: {
             loggedInUser: `${employee.first_name} ${employee.last_name}`,
             additionalName: '',
@@ -89,46 +100,133 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
         }));
     };
 
+    const showNotice = (type, message) => {
+        setNotice({ type, message });
+    };
+
+    const handleAddItem = () => {
+        if (!selectedItemId) {
+            alert('Please select an item');
+            return;
+        }
+
+        const selectedIndex = parseInt(selectedItemId, 10);
+        const selectedItem = prItems[selectedIndex];
+
+        if (!selectedItem) {
+            alert('Invalid item selection');
+            return;
+        }
+
+        // Check if item is already added
+        const itemExists = formData.items.some(item => item.stockNo === selectedItem.stockNo);
+        if (itemExists) {
+            alert('This item is already added');
+            return;
+        }
+
+        const newItem = {
+            seqNo: (formData.items.length + 1).toString(),
+            stockNo: selectedItem.stockNo || '',
+            qty: selectedItem.quantity || '',
+            unit: selectedItem.unit || '',
+            description: selectedItem.description || '',
+            unitCost: selectedItem.unitCost || '',
+            totalCost: selectedItem.totalCost || (selectedItem.quantity * selectedItem.unitCost) || '',
+            prItemIndex: selectedIndex,
+        };
+
+        setFormData((prev) => ({
+            ...prev,
+            items: [...prev.items, newItem],
+        }));
+
+        setSelectedItemId('');
+    };
+
+    const handleRemoveItem = (index) => {
+        setFormData((prev) => ({
+            ...prev,
+            items: prev.items.filter((_, i) => i !== index).map((item, newIndex) => ({
+                ...item,
+                seqNo: (newIndex + 1).toString(),
+            })),
+        }));
+    };
+
+    const handleItemChange = (index, field, value) => {
+        setFormData((prev) => {
+            const updatedItems = [...prev.items];
+            updatedItems[index] = { ...updatedItems[index], [field]: value };
+
+            // Auto-calculate totalCost if unitCost is changed
+            if (field === 'unitCost') {
+                const qty = parseFloat(updatedItems[index].qty) || 0;
+                const unitCost = parseFloat(value) || 0;
+                updatedItems[index].totalCost = (qty * unitCost).toFixed(2);
+            }
+
+            return { ...prev, items: updatedItems };
+        });
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
+
+        if (hasSubmitted) {
+            showNotice('info', 'This RFQ has already been submitted.');
+            return;
+        }
+        
+        // Prevent multiple submissions
+        if (isSubmitting) {
+            showNotice('info', 'Your RFQ is already being submitted. Please wait...');
+            return;
+        }
         
         // Validation
         if (!formData.businessName.trim()) {
-            alert('Please enter business name');
+            showNotice('error', 'Please enter business name.');
             return;
         }
 
         if (!formData.date) {
-            alert('Please select a date');
+            showNotice('error', 'Please select a date.');
             return;
         }
 
         if (!formData.address.trim()) {
-            alert('Please enter address');
+            showNotice('error', 'Please enter address.');
+            return;
+        }
+
+        if (formData.items.length === 0) {
+            showNotice('error', 'Please add at least one item.');
             return;
         }
 
         if (formData.items.some(item => !item.unitCost || parseFloat(item.unitCost) <= 0)) {
-            alert('Please fill in all unit costs for items with valid amounts');
+            showNotice('error', 'Please fill in all unit costs for items with valid amounts.');
             return;
         }
 
         if (!formData.communicatedBy.name.trim()) {
-            alert('Please enter communicated by name');
+            showNotice('error', 'Please enter communicated by name.');
             return;
         }
 
         if (!formData.communicatedBy.position.trim()) {
-            alert('Please enter communicated by position');
+            showNotice('error', 'Please enter communicated by position.');
             return;
         }
 
         if (!formData.paymentTerms.trim()) {
-            alert('Please enter payment terms');
+            showNotice('error', 'Please enter payment terms.');
             return;
         }
 
         setIsSubmitting(true);
+        showNotice('info', 'Submitting RFQ. Please wait...');
 
         try {
             const response = await fetch('/rfq/submit', {
@@ -143,15 +241,17 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
             const result = await response.json();
 
             if (result.success) {
-                alert('RFQ submitted successfully!');
-                router.visit('/employee_dashboard');
+                setHasSubmitted(true);
+                setIsSubmitting(false);
+                showNotice('success', 'RFQ submitted successfully. Redirecting to dashboard...');
+                setTimeout(() => router.visit('/employee_dashboard'), 800);
             } else {
-                alert(result.error || 'Failed to submit RFQ');
+                showNotice('error', result.error || 'An error occurred while submitting the RFQ. Please try again.');
+                setIsSubmitting(false);
             }
         } catch (error) {
             console.error('Error submitting RFQ:', error);
-            alert('An error occurred while submitting the form');
-        } finally {
+            showNotice('error', 'An unexpected error occurred while submitting the form. Please try again or contact support.');
             setIsSubmitting(false);
         }
     };
@@ -169,12 +269,39 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                 unreadNotifications={unreadNotifications}
             />
 
+            {/* Back Arrow Button */}
+            <button
+                onClick={() => router.visit('/employee_dashboard')}
+                className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                aria-label="Back to previous page"
+            >
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                </svg>
+            </button>
+
             <main className="w-full px-8 py-10">
                 <div className="bg-white rounded-3xl shadow-2xl p-8">
-                    <h2 className="text-3xl font-black italic text-gray-900 mb-2">REQUEST FOR QUOTATION</h2>
-                    <p className="text-sm text-gray-600 mb-6">Based on Approved PR: {procurementRequest.pr_number}</p>
+                    <div className="mb-6">
+                        <h2 className="text-3xl font-black italic text-gray-900 mb-1">REQUEST FOR QUOTATION</h2>
+                        <p className="text-sm text-gray-600">Based on Approved PR: {procurementRequest.pr_number}</p>
+                    </div>
 
-                    <form onSubmit={handleSubmit}>
+                    {notice && (
+                        <div
+                            className={`mb-6 rounded-lg px-4 py-3 text-sm font-semibold ${
+                                notice.type === 'success'
+                                    ? 'bg-green-100 text-green-900'
+                                    : notice.type === 'error'
+                                    ? 'bg-red-100 text-red-900'
+                                    : 'bg-blue-100 text-blue-900'
+                            }`}
+                        >
+                            {notice.message}
+                        </div>
+                    )}
+
+                    <form onSubmit={handleSubmit} noValidate>
                         {/* Business Information */}
                         <div className="grid grid-cols-2 gap-4 mb-6">
                             <div>
@@ -212,6 +339,34 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                         {/* Items Table */}
                         <div className="mb-6">
                             <h3 className="text-lg font-bold text-gray-900 mb-3">ITEMS</h3>
+                            
+                            {/* Item Selection Dropdown */}
+                            <div className="mb-4 flex gap-2">
+                                <div className="flex-1">
+                                    <label className="block text-sm font-bold text-gray-900 mb-2">Select Item from Purchase Request</label>
+                                    <select
+                                        value={selectedItemId}
+                                        onChange={(e) => setSelectedItemId(e.target.value)}
+                                        className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                    >
+                                        <option value="">-- Select an Item --</option>
+                                        {prItems.map((item, index) => (
+                                            <option key={index} value={index}>
+                                                {item.stockNo} - {item.description} (Qty: {item.quantity} {item.unit})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleAddItem}
+                                    className="mt-7 px-4 py-2 bg-[#091538] text-white rounded-lg font-bold hover:opacity-90 transition"
+                                >
+                                    + Add Item
+                                </button>
+                            </div>
+
+                            {/* Items Table */}
                             <div className="overflow-x-auto">
                                 <table className="w-full border-collapse border border-gray-400 text-sm">
                                     <thead>
@@ -223,66 +378,90 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                                             <th className="border border-gray-400 p-2 font-bold">DESCRIPTION</th>
                                             <th className="border border-gray-400 p-2 font-bold">UNIT COST</th>
                                             <th className="border border-gray-400 p-2 font-bold">TOTAL COST</th>
+                                            <th className="border border-gray-400 p-2 font-bold">ACTION</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {formData.items.map((item, index) => (
-                                            <tr key={index}>
-                                                <td className="border border-gray-400 p-2 text-center">{item.seqNo}</td>
-                                                <td className="border border-gray-400 p-2">
-                                                    <input
-                                                        type="text"
-                                                        value={item.stockNo}
-                                                        readOnly
-                                                        className="w-full px-2 py-1 text-sm bg-gray-100"
-                                                    />
-                                                </td>
-                                                <td className="border border-gray-400 p-2">
-                                                    <input
-                                                        type="text"
-                                                        value={item.qty}
-                                                        readOnly
-                                                        className="w-full px-2 py-1 text-sm bg-gray-100"
-                                                    />
-                                                </td>
-                                                <td className="border border-gray-400 p-2">
-                                                    <input
-                                                        type="text"
-                                                        value={item.unit}
-                                                        readOnly
-                                                        className="w-full px-2 py-1 text-sm bg-gray-100"
-                                                    />
-                                                </td>
-                                                <td className="border border-gray-400 p-2">
-                                                    <input
-                                                        type="text"
-                                                        value={item.description}
-                                                        readOnly
-                                                        className="w-full px-2 py-1 text-sm bg-gray-100"
-                                                    />
-                                                </td>
-                                                <td className="border border-gray-400 p-2">
-                                                    <input
-                                                        type="text"
-                                                        value={item.unitCost}
-                                                        readOnly
-                                                        className="w-full px-2 py-1 text-sm bg-gray-100"
-                                                    />
-                                                </td>
-                                                <td className="border border-gray-400 p-2">
-                                                    <input
-                                                        type="text"
-                                                        value={item.totalCost}
-                                                        readOnly
-                                                        className="w-full px-2 py-1 text-sm bg-gray-100"
-                                                    />
+                                        {formData.items.length === 0 ? (
+                                            <tr>
+                                                <td colSpan="8" className="border border-gray-400 p-4 text-center text-gray-500">
+                                                    No items added yet. Please select and add items from the dropdown above.
                                                 </td>
                                             </tr>
-                                        ))}
-                                        <tr className="bg-gray-200 font-bold">
-                                            <td colSpan="6" className="border border-gray-400 p-2 text-right">TOTAL:</td>
-                                            <td className="border border-gray-400 p-2">₱{totalAmount.toFixed(2)}</td>
-                                        </tr>
+                                        ) : (
+                                            formData.items.map((item, index) => (
+                                                <tr key={index}>
+                                                    <td className="border border-gray-400 p-2 text-center">{item.seqNo}</td>
+                                                    <td className="border border-gray-400 p-2">
+                                                        <input
+                                                            type="text"
+                                                            value={item.stockNo}
+                                                            readOnly
+                                                            className="w-full px-2 py-1 text-sm bg-gray-100"
+                                                        />
+                                                    </td>
+                                                    <td className="border border-gray-400 p-2">
+                                                        <input
+                                                            type="text"
+                                                            value={item.qty}
+                                                            readOnly
+                                                            className="w-full px-2 py-1 text-sm bg-gray-100"
+                                                        />
+                                                    </td>
+                                                    <td className="border border-gray-400 p-2">
+                                                        <input
+                                                            type="text"
+                                                            value={item.unit}
+                                                            readOnly
+                                                            className="w-full px-2 py-1 text-sm bg-gray-100"
+                                                        />
+                                                    </td>
+                                                    <td className="border border-gray-400 p-2">
+                                                        <input
+                                                            type="text"
+                                                            value={item.description}
+                                                            readOnly
+                                                            className="w-full px-2 py-1 text-sm bg-gray-100"
+                                                        />
+                                                    </td>
+                                                    <td className="border border-gray-400 p-2">
+                                                        <input
+                                                            type="number"
+                                                            step="0.01"
+                                                            value={item.unitCost}
+                                                            onChange={(e) => handleItemChange(index, 'unitCost', e.target.value)}
+                                                            className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:border-[#091538]"
+                                                            placeholder="Enter unit cost"
+                                                        />
+                                                    </td>
+                                                    <td className="border border-gray-400 p-2">
+                                                        <input
+                                                            type="text"
+                                                            value={item.totalCost}
+                                                            readOnly
+                                                            className="w-full px-2 py-1 text-sm bg-gray-100"
+                                                        />
+                                                    </td>
+                                                    <td className="border border-gray-400 p-2 text-center">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemoveItem(index)}
+                                                            className="text-red-500 hover:text-red-700 font-bold"
+                                                            title="Delete item"
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                        {formData.items.length > 0 && (
+                                            <tr className="bg-gray-200 font-bold">
+                                                <td colSpan="6" className="border border-gray-400 p-2 text-right">TOTAL:</td>
+                                                <td className="border border-gray-400 p-2">₱{totalAmount.toFixed(2)}</td>
+                                                <td className="border border-gray-400 p-2"></td>
+                                            </tr>
+                                        )}
                                     </tbody>
                                 </table>
                             </div>
@@ -437,17 +616,30 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                             <button
                                 type="button"
                                 onClick={() => router.visit('/employee_dashboard')}
-                                className="px-6 py-2 text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-lg font-bold transition"
+                                className="px-6 py-2 text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-lg font-bold transition disabled:opacity-50 disabled:cursor-not-allowed"
                                 disabled={isSubmitting}
                             >
                                 Cancel
                             </button>
                             <button
                                 type="submit"
-                                className="px-6 py-2 text-white bg-[#091538] hover:opacity-90 rounded-lg font-bold transition"
-                                disabled={isSubmitting}
+                                className={`px-6 py-2 text-white rounded-lg font-bold transition flex items-center gap-2 ${
+                                    isSubmitting || hasSubmitted
+                                        ? 'bg-gray-500 cursor-not-allowed opacity-70' 
+                                        : 'bg-[#091538] hover:opacity-90 cursor-pointer'
+                                }`}
+                                disabled={isSubmitting || hasSubmitted}
                             >
-                                {isSubmitting ? 'Submitting...' : 'Submit RFQ'}
+                                {isSubmitting ? (
+                                    <>
+                                        <span className="inline-block animate-spin">...</span>
+                                        Submitting...
+                                    </>
+                                ) : hasSubmitted ? (
+                                    'Submitted'
+                                ) : (
+                                    'Submit RFQ'
+                                )}
                             </button>
                         </div>
                     </form>

@@ -120,6 +120,7 @@ class RequestController extends Controller
 
         $validated = $request->validate([
             'request_id' => 'required|integer|exists:requests,id',
+            'reason' => 'required|string|min:10|max:1000',
         ]);
 
         $req = DB::table('requests')->where('id', $validated['request_id'])->first();
@@ -128,10 +129,14 @@ class RequestController extends Controller
             return response()->json(['error' => 'Request not found'], 404);
         }
 
-        // Update request status
+        // Update request status with rejection reason
         DB::table('requests')
             ->where('id', $validated['request_id'])
-            ->update(['status' => 'rejected', 'updated_at' => now()]);
+            ->update([
+                'status' => 'rejected',
+                'rejection_reason' => $validated['reason'],
+                'updated_at' => now()
+            ]);
 
         // Notify employee about rejection
         if ($req && $req->employee_id) {
@@ -140,7 +145,7 @@ class RequestController extends Controller
                 'recipient_id' => $req->employee_id,
                 'type' => 'request_rejected',
                 'title' => 'Human Resources Request Declined',
-                'message' => 'Your human resources request has been declined.',
+                'message' => 'Your human resources request has been declined. Reason: ' . substr($validated['reason'], 0, 100) . '...',
                 'related_request_id' => $req->id,
                 'is_read' => false,
                 'created_at' => now(),
@@ -165,7 +170,7 @@ class RequestController extends Controller
         $employeeName = $employee ? "{$employee->first_name} {$employee->last_name}" : 'Unknown';
 
         // Log the action
-        AuditLogger::log($role, $userName, 'Reject Request', $userEmail, "Rejected request #{$req->id} from {$employeeName}");
+        AuditLogger::log($role, $userName, 'Reject Request', $userEmail, "Rejected request #{$req->id} from {$employeeName}. Reason: {$validated['reason']}");
 
         return response()->json(['success' => true, 'message' => 'Request rejected successfully']);
     }

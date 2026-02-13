@@ -50,6 +50,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
     const isHead = role === 'head';
     const fundClusterOptions = ['Regular Agency Fund'];
     const [successMessage, setSuccessMessage] = useState('');
+    const [errorMessage, setErrorMessage] = useState('');
     const [showPdfPreview, setShowPdfPreview] = useState(false);
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
     const [pdfLoading, setPdfLoading] = useState(false);
@@ -141,10 +142,25 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
 
     const handleInputChange = (e) => {
         const { name, value } = e.target;
-        setFormData((prev) => ({
-            ...prev,
-            [name]: value,
-        }));
+        
+        // For amount fields, only allow numbers and one decimal point
+        if (name === 'totalAmountGranted' || name === 'totalAmountPaidPerOR') {
+            const numericValue = value.replace(/[^0-9.]/g, '');
+            const parts = numericValue.split('.');
+            const sanitizedValue = parts.length > 2 
+                ? parts[0] + '.' + parts.slice(1).join('') 
+                : numericValue;
+            
+            setFormData((prev) => ({
+                ...prev,
+                [name]: sanitizedValue,
+            }));
+        } else {
+            setFormData((prev) => ({
+                ...prev,
+                [name]: value,
+            }));
+        }
     };
 
     const handleParticularChange = (index, value) => {
@@ -173,22 +189,26 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
         
         // Validation: Check required fields
         if (!formData.address || formData.address.trim() === '') {
-            alert('Please enter the Address field.');
+            setErrorMessage('Please enter the Address field.');
+            setTimeout(() => setErrorMessage(''), 3000);
             return;
         }
         
         if (!formData.approvedByName || formData.approvedByName.trim() === '') {
-            alert('Please enter the Name of Immediate Supervisor in the "Approved by" field.');
+            setErrorMessage('Please enter the Name of Immediate Supervisor in the "Approved by" field.');
+            setTimeout(() => setErrorMessage(''), 3000);
             return;
         }
         
         if (!formData.particulars[0] || formData.particulars[0].trim() === '') {
-            alert('Please enter the Particulars field.');
+            setErrorMessage('Please enter the Particulars field.');
+            setTimeout(() => setErrorMessage(''), 3000);
             return;
         }
         
         if (!formData.amounts[0] || formData.amounts[0].trim() === '') {
-            alert('Please enter the Amount field.');
+            setErrorMessage('Please enter the Amount field.');
+            setTimeout(() => setErrorMessage(''), 3000);
             return;
         }
         
@@ -257,8 +277,22 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
             return;
         }
 
+        // Validate required liquidation fields
+        if (!formData.totalAmountGranted || formData.totalAmountGranted.trim() === '') {
+            setErrorMessage('Please enter the Total Amount Granted field.');
+            setTimeout(() => setErrorMessage(''), 3000);
+            return;
+        }
+
+        if (!formData.totalAmountPaidPerOR || formData.totalAmountPaidPerOR.trim() === '') {
+            setErrorMessage('Please enter the Total Amount Paid per OR/Invoice No. field.');
+            setTimeout(() => setErrorMessage(''), 3000);
+            return;
+        }
+
         if (!formData.liquidationSubmitted || !formData.reimbursementReceivedBy) {
-            alert('Please check all items in Section D before submitting liquidation.');
+            setErrorMessage('Please check all items in Section D before submitting liquidation.');
+            setTimeout(() => setErrorMessage(''), 3000);
             return;
         }
 
@@ -372,10 +406,17 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                     </div>
                 )}
 
+                {/* Error Toast */}
+                {errorMessage && (
+                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-red-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
+                        {errorMessage}
+                    </div>
+                )}
+
                 {/* Back Arrow Button */}
                 <button
                     onClick={() => router.visit(isHead ? '/head/requests' : '/employee_dashboard')}
-                    className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                    className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
                     aria-label="Back to previous page"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -625,11 +666,31 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                             <div>
                                                 <label className="text-black font-semibold">Total Amount Granted</label>
                                                 <input
-                                                    type="text"
+                                                    type="number"
                                                     name="totalAmountGranted"
                                                     value={formData.totalAmountGranted}
                                                     onChange={handleInputChange}
+                                                    onKeyDown={(e) => {
+                                                        // Allow: backspace, delete, tab, escape, enter, decimal point
+                                                        if ([46, 8, 9, 27, 13, 110, 190].indexOf(e.keyCode) !== -1 ||
+                                                            // Allow: Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+X
+                                                            (e.keyCode === 65 && e.ctrlKey === true) ||
+                                                            (e.keyCode === 67 && e.ctrlKey === true) ||
+                                                            (e.keyCode === 86 && e.ctrlKey === true) ||
+                                                            (e.keyCode === 88 && e.ctrlKey === true) ||
+                                                            // Allow: home, end, left, right
+                                                            (e.keyCode >= 35 && e.keyCode <= 39)) {
+                                                            return;
+                                                        }
+                                                        // Ensure that it is a number and stop the keypress
+                                                        if ((e.shiftKey || (e.keyCode < 48 || e.keyCode > 57)) && (e.keyCode < 96 || e.keyCode > 105)) {
+                                                            e.preventDefault();
+                                                        }
+                                                    }}
                                                     disabled={!canFillLiquidation}
+                                                    step="0.01"
+                                                    min="0"
+                                                    placeholder="0.00"
                                                     className={`w-full border-b-2 border-black p-2 text-sm bg-transparent focus:outline-none focus:ring-0 ${
                                                         !canFillLiquidation ? 'cursor-not-allowed text-black' : 'text-black'
                                                     }`}
@@ -638,11 +699,31 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                                             <div>
                                                 <label className="text-black font-semibold">Total Amount Paid per OR/Invoice No.</label>
                                                 <input
-                                                    type="text"
+                                                    type="number"
                                                     name="totalAmountPaidPerOR"
                                                     value={formData.totalAmountPaidPerOR}
                                                     onChange={handleInputChange}
+                                                    onKeyDown={(e) => {
+                                                        // Allow: backspace, delete, tab, escape, enter, decimal point
+                                                        if ([46, 8, 9, 27, 13, 110, 190].indexOf(e.keyCode) !== -1 ||
+                                                            // Allow: Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+X
+                                                            (e.keyCode === 65 && e.ctrlKey === true) ||
+                                                            (e.keyCode === 67 && e.ctrlKey === true) ||
+                                                            (e.keyCode === 86 && e.ctrlKey === true) ||
+                                                            (e.keyCode === 88 && e.ctrlKey === true) ||
+                                                            // Allow: home, end, left, right
+                                                            (e.keyCode >= 35 && e.keyCode <= 39)) {
+                                                            return;
+                                                        }
+                                                        // Ensure that it is a number and stop the keypress
+                                                        if ((e.shiftKey || (e.keyCode < 48 || e.keyCode > 57)) && (e.keyCode < 96 || e.keyCode > 105)) {
+                                                            e.preventDefault();
+                                                        }
+                                                    }}
                                                     disabled={!canFillLiquidation}
+                                                    step="0.01"
+                                                    min="0"
+                                                    placeholder="0.00"
                                                     className={`w-full border-b-2 border-black p-2 text-sm bg-transparent focus:outline-none focus:ring-0 ${
                                                         !canFillLiquidation ? 'cursor-not-allowed text-black' : 'text-black'
                                                     }`}

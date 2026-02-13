@@ -108,9 +108,8 @@ class RFQController extends Controller
 
             // Get both Procurement and Supplies heads
             $heads = DB::table('heads')
-                ->join('users', 'heads.user_id', '=', 'users.id')
-                ->whereIn('heads.department', ['Procurement', 'Supplies'])
-                ->select('users.id as user_id', 'users.name', 'heads.department', 'heads.id as head_id')
+                ->whereIn('department', ['Procurement', 'Supplies'])
+                ->select('id as head_id', 'first_name', 'last_name', 'department')
                 ->get();
 
             // Notify all heads
@@ -118,8 +117,6 @@ class RFQController extends Controller
                 DB::table('notifications')->insert([
                     'recipient_id' => $head->head_id,
                     'recipient_role' => 'head',
-                    'sender_id' => $id,
-                    'sender_role' => 'employee',
                     'related_request_id' => $rfqId,
                     'type' => 'rfq_submitted',
                     'title' => 'New RFQ Submitted',
@@ -181,8 +178,6 @@ class RFQController extends Controller
             DB::table('notifications')->insert([
                 'recipient_id' => $employee->id,
                 'recipient_role' => 'employee',
-                'sender_id' => $id,
-                'sender_role' => 'head',
                 'related_request_id' => $rfqId,
                 'type' => 'rfq_approved',
                 'title' => 'RFQ Approved',
@@ -245,8 +240,6 @@ class RFQController extends Controller
             DB::table('notifications')->insert([
                 'recipient_id' => $employee->id,
                 'recipient_role' => 'employee',
-                'sender_id' => $id,
-                'sender_role' => 'head',
                 'related_request_id' => $rfqId,
                 'type' => 'rfq_rejected',
                 'title' => 'RFQ Rejected',

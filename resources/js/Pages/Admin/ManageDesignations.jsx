@@ -201,10 +201,11 @@ export default function ManageDesignations({ admin }) {
             <Head title="Manage Designations" />
 
             <a
-                href="/admin/dashboard"
-                className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                href="/admin_dashboard"
+                className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
                 aria-label="Back to Admin Dashboard"
             >
+            
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
                 </svg>

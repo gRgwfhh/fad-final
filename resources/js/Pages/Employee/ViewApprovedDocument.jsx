@@ -29,7 +29,7 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
     return (
         <div className="bg-white min-h-screen">
             <div className="bg-[#091538] min-h-screen" style={{ fontFamily: "'Montserrat', sans-serif" }}>
-                <Head title="View Approved Document" />
+                <Head title={request.status === 'rejected' ? 'View Rejected Document' : 'View Document'} />
 
                 <Header
                     user={employee}
@@ -38,65 +38,128 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                     unreadNotifications={unreadNotifications}
                 />
 
-                <main className="w-full px-8 py-10">
+                <main className="w-full px-4 py-6">
                     <Link
                         href="/employee_dashboard"
-                        className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                        className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg hover:shadow-xl transform hover:scale-110"
                         aria-label="Back to Employee Dashboard"
                     >
-                        <span className="text-xl">←</span>
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                        </svg>
                     </Link>
 
-                    <div className="bg-white rounded-3xl shadow-2xl p-8">
-                        {/* Status Badge */}
-                        <div className="mb-6 flex items-center justify-between">
-                            <div>
-                                <h2 className="text-2xl font-bold text-[#091538] mb-2">
-                                    {request.title || 'Document'}
-                                </h2>
-                                <div className="flex items-center gap-4">
-                                    <span className={`px-4 py-2 rounded-full text-sm font-bold ${
-                                        request.status === 'approved' 
-                                            ? 'bg-green-100 text-green-800' 
-                                            : request.status === 'rejected'
-                                            ? 'bg-red-100 text-red-800'
-                                            : 'bg-yellow-100 text-yellow-800'
-                                    }`}>
-                                        {request.status?.toUpperCase()}
-                                    </span>
-                                    {request.pr_number && (
-                                        <span className="text-gray-600 font-semibold">
-                                            PR Number: {request.pr_number}
-                                        </span>
-                                    )}
-                                    {request.request_code && (
-                                        <span className="text-gray-600 font-semibold">
-                                            Request Code: {request.request_code}
-                                        </span>
+                    {/* Centered Modal-Style Container */}
+                    <div className="max-w-5xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden border-4 border-gray-200">
+                        {/* Header Bar */}
+                        <div className="bg-gradient-to-r from-[#091538] to-[#0a1f50] text-white px-8 py-6 flex items-center gap-4">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            <h2 className="text-2xl font-black uppercase tracking-widest">
+                                {request.status === 'rejected' ? 'Request Details - Declined' : 'Request Details'}
+                            </h2>
+                        </div>
+
+                        {/* Content */}
+                        <div className="p-8 max-h-[85vh] overflow-y-auto bg-gradient-to-br from-gray-50 to-blue-50">
+                            {/* Rejection Reason - FIRST - Most Prominent Display */}
+                            {request.status === 'rejected' && (
+                                <div className="mb-8 relative">
+                                    {/* Animated Alert Banner */}
+                                    <div className="bg-gradient-to-r from-red-600 to-red-700 text-white px-8 py-6 rounded-t-xl shadow-2xl">
+                                        <div className="flex items-center gap-4">
+                                            <div className="bg-white rounded-full p-3">
+                                                <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                                </svg>
+                                            </div>
+                                            <div className="flex-1">
+                                                <h3 className="text-2xl font-black uppercase tracking-wider">Request Declined</h3>
+                                                <p className="text-red-100 mt-1 text-sm">Your request was not approved by HR</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    
+                                    {/* Rejection Reason Content */}
+                                    <div className="bg-white border-4 border-red-600 rounded-b-xl p-8 shadow-2xl">
+                                        <div className="mb-3 flex items-center gap-2">
+                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                            </svg>
+                                            <p className="text-xs uppercase font-black text-red-700 tracking-widest">Reason for Rejection</p>
+                                        </div>
+                                        <div className="bg-red-50 border-l-4 border-red-600 rounded-lg p-6">
+                                            <p className="text-base text-gray-800 leading-relaxed whitespace-pre-wrap">
+                                                {request.rejection_reason || 'No reason provided'}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Request Summary Card */}
+                            <div className="mb-6 bg-gradient-to-r from-gray-50 to-gray-100 rounded-xl p-6 border border-gray-200 shadow-md">
+                                <h3 className="text-sm uppercase font-black text-gray-600 tracking-widest mb-4">Request Information</h3>
+                                <div className="grid grid-cols-2 gap-6">
+                                    <div>
+                                        <label className="text-xs uppercase font-bold text-gray-500 tracking-wider">Status</label>
+                                        <p className={`mt-2 inline-block px-4 py-2 rounded-full text-sm font-bold ${
+                                            request.status === 'approved' 
+                                                ? 'bg-green-100 text-green-800' 
+                                                : request.status === 'rejected'
+                                                ? 'bg-red-100 text-red-800'
+                                                : 'bg-yellow-100 text-yellow-800'
+                                        }`}>
+                                            {request.status?.toUpperCase()}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        {request.request_code && (
+                                            <>
+                                                <label className="text-xs uppercase font-bold text-gray-500 tracking-wider">Request Code</label>
+                                                <p className="mt-2 text-lg font-bold text-gray-900">{request.request_code}</p>
+                                            </>
+                                        )}
+                                    </div>
+                                    {request.submitted_at && (
+                                        <>
+                                            <div>
+                                                <label className="text-xs uppercase font-bold text-gray-500 tracking-wider">Submitted Date</label>
+                                                <p className="mt-2 text-base text-gray-700">{new Date(request.submitted_at).toLocaleDateString()}</p>
+                                            </div>
+                                        </>
                                     )}
                                 </div>
                             </div>
-                            {request.approved_at && (
-                                <div className="text-right text-sm text-gray-600">
-                                    <p className="font-semibold">Approved On:</p>
-                                    <p>{new Date(request.approved_at).toLocaleDateString()}</p>
-                                </div>
-                            )}
-                        </div>
 
-                        {/* Procurement Request Display */}
-                        {isProcurement ? (
-                            <div style={{ 
-                                width: '210mm', 
-                                height: '297mm', 
-                                margin: '0 auto',
-                                padding: '20px',
-                                backgroundColor: '#fff',
-                                fontFamily: 'Arial, sans-serif',
-                                fontSize: '11px',
-                                lineHeight: '1.4',
-                                border: '2px solid #000'
-                            }}>
+                            {/* Document Content Section */}
+                            <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-6 border-2 border-blue-200 shadow-lg">
+                                <div className="flex items-center gap-3 mb-6">
+                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                    </svg>
+                                    <h3 className="text-xl font-black text-gray-800 uppercase tracking-wider">
+                                        {request.status === 'rejected' ? 'Original Submitted Document' : 'Approved Document'}
+                                    </h3>
+                                </div>
+
+                                {/* Document Preview */}
+                                <div className="bg-white rounded-lg shadow-xl overflow-hidden border-4 border-gray-300">
+
+                                {/* Procurement Request Display */}
+                                {isProcurement ? (
+                                    <div style={{ 
+                                        width: '210mm', 
+                                        height: '297mm', 
+                                        margin: '0 auto',
+                                        padding: '20px',
+                                        backgroundColor: '#fff',
+                                        fontFamily: 'Arial, sans-serif',
+                                        fontSize: '11px',
+                                        lineHeight: '1.4',
+                                        border: '2px solid #000'
+                                    }}>
                                 {/* Header with Logos */}
                                 <div style={{
                                     display: 'flex',
@@ -292,13 +355,13 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                                     <div style={{ marginBottom: '12px' }}>
                                         <div style={{ fontWeight: 'bold', marginBottom: '5px' }}>May I request for issuance of:</div>
                                         <div style={{ marginLeft: '15px', lineHeight: '1.6', fontSize: '10px' }}>
-                                            <div>☐ Service Record</div>
-                                            <div>☐ Certificate of Employment</div>
-                                            <div>☐ Certificate of Leave without Pay</div>
-                                            <div>☐ Certificate of Leave Credits</div>
-                                            <div>☐ Duly Accomplished Office Clearance Certificate Form</div>
+                                            <div>{formData.documents?.serviceRecord === true ? '☑' : '☐'} Service Record</div>
+                                            <div>{formData.documents?.certificateOfEmployment === true ? '☑' : '☐'} Certificate of Employment</div>
+                                            <div>{formData.documents?.certificateOfLeaveWithoutPay === true ? '☑' : '☐'} Certificate of Leave without Pay</div>
+                                            <div>{formData.documents?.certificateOfLeaveCredits === true ? '☑' : '☐'} Certificate of Leave Credits</div>
+                                            <div>{formData.documents?.clearedCertificate === true ? '☑' : '☐'} Duly Accomplished Office Clearance Certificate Form</div>
                                             <div>
-                                                ☐ Others (please specify): 
+                                                {formData.documents?.othersSpecify ? '☑' : '☐'} Others (please specify): 
                                                 <span style={{ borderBottom: '1px solid #000', marginLeft: '5px', paddingBottom: '2px', display: 'inline-block', width: '200px' }}>
                                                     {formData.documents?.othersSpecify || '_______'}
                                                 </span>
@@ -321,10 +384,10 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                                     <div style={{ marginBottom: '12px' }}>
                                         <div style={{ fontWeight: 'bold', marginBottom: '5px' }}>Additional Information (if requested):</div>
                                         <div style={{ marginLeft: '15px', lineHeight: '1.6', fontSize: '10px' }}>
-                                            <div>☐ Salary/Cost of Service</div>
-                                            <div>☐ Service/Contract Gaps (if any)</div>
+                                            <div>{formData.additionalInfo?.salaryCostOfService === true ? '☑' : '☐'} Salary/Cost of Service</div>
+                                            <div>{formData.additionalInfo?.serviceContractGaps === true ? '☑' : '☐'} Service/Contract Gaps (if any)</div>
                                             <div>
-                                                ☐ Others (please specify): 
+                                                {formData.additionalInfo?.othersSpecify ? '☑' : '☐'} Others (please specify): 
                                                 <span style={{ borderBottom: '1px solid #000', marginLeft: '5px', paddingBottom: '2px', display: 'inline-block', width: '180px' }}>
                                                     {formData.additionalInfo?.othersSpecify || '_______'}
                                                 </span>
@@ -332,7 +395,7 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                                         </div>
                                     </div>
 
-                                    {/* Office and Signature Section */}
+                                    {/* Division and Signature Section */}
                                     <div style={{
                                         display: 'grid',
                                         gridTemplateColumns: '1fr 1fr',
@@ -342,10 +405,10 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                                         marginTop: '20px'
                                     }}>
                                         <div>
-                                            <div style={{ fontWeight: 'bold', marginBottom: '5px' }}>Office</div>
+                                            <div style={{ fontWeight: 'bold', marginBottom: '5px' }}>Division</div>
                                             <div style={{ borderBottom: '1px solid #000', height: '20px', marginBottom: '3px' }}></div>
                                             <div style={{ fontSize: '9px', textAlign: 'center' }}>
-                                                {formData.office || '__________'}
+                                                {formData.division || formData.office || '__________'}
                                             </div>
                                         </div>
                                         <div>
@@ -571,26 +634,25 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                                 </div>
                             </div>
                         )}
+                                </div> {/* Close bg-white rounded-lg shadow-xl */}
+                            </div> {/* Close Document Content Section */}
 
-                        {/* Action Buttons */}
-                        <div className="mt-6 flex justify-between items-center">
-                            <Link
-                                href="/employee_dashboard"
-                                className="bg-gray-600 hover:bg-gray-700 text-white font-bold py-3 px-8 rounded-lg transition-all"
-                            >
-                                ← Back to Dashboard
-                            </Link>
-                            <button
-                                onClick={() => window.print()}
-                                className="bg-[#091538] hover:bg-[#0a1a45] text-white font-bold py-3 px-8 rounded-lg transition-all flex items-center gap-2"
-                            >
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                                </svg>
-                                Print Document
-                            </button>
-                        </div>
-                    </div>
+                            {/* Action Buttons */}
+                            <div className="mt-8 flex justify-between items-center bg-gray-100 rounded-xl p-6 border border-gray-300">
+                                <Link
+                                    href="/employee_dashboard"
+                                    className="bg-gradient-to-r from-gray-600 to-gray-700 hover:from-gray-700 hover:to-gray-800 text-white font-bold py-4 px-10 rounded-xl transition-all shadow-lg hover:shadow-xl flex items-center gap-3 transform hover:scale-105"
+                                >
+                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                                    </svg>
+                                    Back to Dashboard
+                                </Link>
+                                
+                            </div>
+
+                        </div> {/* Close main content p-8 div */}
+                    </div> {/* Close centered modal container */}
                 </main>
             </div>
         </div>

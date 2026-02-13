@@ -16,14 +16,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
     const formRef = useRef(null);
     const [showPdfPreview, setShowPdfPreview] = useState(false);
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
-    const [eSignatureFile, setESignatureFile] = useState(null);
-    const [eSignaturePreview, setESignaturePreview] = useState(employee?.e_signature || null);
-    const [signaturePosition, setSignaturePosition] = useState({ x: 0, y: 0 });
-    const [signatureSize, setSignatureSize] = useState({ width: 100, height: 50 });
-    const [isDraggingSignature, setIsDraggingSignature] = useState(false);
-    const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-    const [isResizing, setIsResizing] = useState(false);
-    const signatureContainerRef = useRef(null);
+    const [offices, setOffices] = useState([]);
     const [successMessage, setSuccessMessage] = useState('');
     const [exportFormat, setExportFormat] = useState('word');
     const [importFormat, setImportFormat] = useState('word');
@@ -44,7 +37,6 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             othersSpecify: '',
         },
         office: '',
-        signatureName: `${employee?.first_name || ''} ${employee?.middle_name || ''} ${employee?.last_name || ''}`.trim(),
         contactNo: employee?.contact || '',
         firstName: employee?.first_name || '',
         middleName: employee?.middle_name || '',
@@ -86,8 +78,6 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         `Date of Birth: ${formData.dateOfBirth}`,
         `Place of Birth: ${formData.placeOfBirth}`,
         `Email Address: ${formData.emailAddress}`,
-        '',
-        `Signature Name: ${formData.signatureName}`,
     ]);
 
     const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -159,7 +149,6 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                 'Service Gaps': formData.additionalInfo.serviceGaps ? 'Yes' : 'No',
                 'Other Additional Info': formData.additionalInfo.othersSpecify,
                 'Office': formData.office,
-                'Signature Name': formData.signatureName,
                 'Contact No': formData.contactNo,
                 'First Name': formData.firstName,
                 'Middle Name': formData.middleName,
@@ -266,26 +255,169 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             : '.docx,.doc';
 
     const handleGeneratePdfPreview = async () => {
-        const element = formRef.current;
-        if (!element) return;
+        const pdf = new jsPDF('p', 'mm', 'a4');
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const margin = 15;
+        const bottomMargin = 20;
+        let yPos = 20;
 
-        const canvas = await html2canvas(element, {
-            scale: 2,
-            useCORS: true,
-            logging: false,
+        // Helper function to check if we need a new page
+        const checkPageBreak = (requiredSpace = 10) => {
+            if (yPos + requiredSpace > pageHeight - bottomMargin) {
+                pdf.addPage();
+                yPos = 20;
+            }
+        };
+
+        // Helper function to draw checkbox
+        const drawCheckbox = (x, y, checked) => {
+            pdf.rect(x, y, 4, 4);
+            if (checked) {
+                pdf.setFont('helvetica', 'bold');
+                pdf.text('✓', x + 0.5, y + 3);
+                pdf.setFont('helvetica', 'normal');
+            }
+        };
+
+        // Title Section
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(11);
+        pdf.text('DMW-HRMO-PERSONNEL-A-ROGT-25-01-00b', pageWidth / 2, yPos, { align: 'center' });
+        yPos += 7;
+
+        pdf.setFontSize(14);
+        pdf.text('DOCUMENT REQUEST FORM', pageWidth / 2, yPos, { align: 'center' });
+        yPos += 10;
+
+        // Date
+        pdf.setFontSize(9);
+        pdf.setFont('helvetica', 'normal');
+        const currentDate = new Date().toLocaleDateString();
+        pdf.text(`Date: ${currentDate}`, pageWidth - margin - 30, yPos);
+        yPos += 8;
+
+        // Office Information
+        pdf.setFontSize(9);
+        pdf.text('Human Resource Management Office', margin, yPos);
+        yPos += 4;
+        pdf.text('Finance and Administrative Division', margin, yPos);
+        yPos += 4;
+        pdf.text('Atty. Hans Leo J. Cacdac', margin, yPos);
+        yPos += 4;
+        pdf.text('Regional Office 10', margin, yPos);
+        yPos += 8;
+
+        // Document Request Section
+        pdf.setFont('helvetica', 'normal');
+        pdf.text('May I request for issuance of:', margin, yPos);
+        yPos += 6;
+
+        const documents = [
+            { label: 'Service Record', checked: formData.documents.serviceRecord },
+            { label: 'Certificate of Employment', checked: formData.documents.certificateOfEmployment },
+            { label: 'Certificate of Leave without Pay', checked: formData.documents.certificateOfLeaveWithoutPay },
+            { label: 'Certificate of Leave Credits', checked: formData.documents.certificateOfLeaveCredits },
+            { label: 'Duly Accomplished Office Clearance Certificate Form', checked: formData.documents.clearanceCertificate }
+        ];
+
+        documents.forEach(doc => {
+            drawCheckbox(margin + 2, yPos - 3, doc.checked);
+            pdf.text(doc.label, margin + 8, yPos);
+            yPos += 5;
         });
 
-        const imgData = canvas.toDataURL('image/png');
-        const pdf = new jsPDF('p', 'mm', 'a4');
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
-        const imgWidth = canvas.width;
-        const imgHeight = canvas.height;
-        const ratio = Math.min(pdfWidth / imgWidth, pdfHeight / imgHeight);
-        const imgX = (pdfWidth - imgWidth * ratio) / 2;
-        const imgY = 10;
+        if (formData.documents.othersSpecify) {
+            pdf.text(`Others (please specify): ${formData.documents.othersSpecify}`, margin + 2, yPos);
+            yPos += 6;
+        } else {
+            yPos += 6;
+        }
 
-        pdf.addImage(imgData, 'PNG', imgX, imgY, imgWidth * ratio, imgHeight * ratio);
+        // Purpose Section
+        checkPageBreak(30);
+        pdf.text('Purpose:', margin, yPos);
+        yPos += 5;
+        
+        const purposeLines = pdf.splitTextToSize(formData.purpose || '', pageWidth - 2 * margin);
+        purposeLines.forEach(line => {
+            pdf.text(line, margin + 2, yPos);
+            yPos += 5;
+        });
+        yPos += 3;
+
+        // Additional Information Section
+        checkPageBreak(25);
+        pdf.text('Additional Information (if requested):', margin, yPos);
+        yPos += 6;
+
+        const additionalInfo = [
+            { label: 'Salary/Cost of Service', checked: formData.additionalInfo.salaryCost },
+            { label: 'Service/Contract Gaps (if any)', checked: formData.additionalInfo.serviceGaps }
+        ];
+
+        additionalInfo.forEach(info => {
+            drawCheckbox(margin + 2, yPos - 3, info.checked);
+            pdf.text(info.label, margin + 8, yPos);
+            yPos += 5;
+        });
+
+        if (formData.additionalInfo.othersSpecify) {
+            pdf.text(`Others (please specify): ${formData.additionalInfo.othersSpecify}`, margin + 2, yPos);
+            yPos += 6;
+        } else {
+            yPos += 6;
+        }
+
+        // Contact Information
+        checkPageBreak(20);
+        pdf.text(`Contact no: ${formData.contactNo || '____________'}`, margin, yPos);
+        yPos += 10;
+
+        // Separator line
+        pdf.setLineWidth(0.5);
+        pdf.line(margin, yPos, pageWidth - margin, yPos);
+        yPos += 8;
+
+        // Validation Section
+        checkPageBreak(50);
+        pdf.setFont('helvetica', 'bold');
+        pdf.text('PLEASE FILL-OUT COMPLETELY FOR VALIDATION PURPOSES.', pageWidth / 2, yPos, { align: 'center' });
+        yPos += 8;
+
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(9);
+        
+        // Name fields with Office on the same line
+        const nameLineY = yPos;
+        pdf.text('NAME:', margin, nameLineY);
+        pdf.text(`Office: ${formData.office || '________________________'}`, pageWidth - margin - 60, nameLineY);
+        yPos += 5;
+        
+        const nameY = yPos;
+        pdf.text(`${formData.firstName || '________________'}`, margin + 5, nameY);
+        pdf.text('(FIRST NAME)', margin + 10, nameY + 4);
+        
+        pdf.text(`${formData.middleName || '________________'}`, margin + 60, nameY);
+        pdf.text('(MIDDLENAME)', margin + 65, nameY + 4);
+        
+        pdf.text(`${formData.familyName || '________________'}`, margin + 115, nameY);
+        pdf.text('(FATHER\'S NAME)', margin + 120, nameY + 4);
+        
+        yPos += 12;
+
+        // Date and Place of Birth
+        pdf.text('DATE OF BIRTH:', margin, yPos);
+        pdf.text(`${formData.dateOfBirth || '____________'}`, margin + 35, yPos);
+        
+        pdf.text('PLACE OF BIRTH:', margin + 80, yPos);
+        pdf.text(`${formData.placeOfBirth || '____________'}`, margin + 115, yPos);
+        yPos += 8;
+
+        // Email Address
+        pdf.text('EMAIL ADDRESS:', margin, yPos);
+        pdf.text(`${formData.emailAddress || '________________________'}`, margin + 35, yPos);
+
         const pdfBlob = pdf.output('blob');
         const url = URL.createObjectURL(pdfBlob);
         setPdfPreviewUrl(url);
@@ -325,95 +457,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         return () => document.removeEventListener('keydown', handleEscKey);
     }, [showPdfPreview]);
 
-    const handleESignatureUpload = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            setESignatureFile(file);
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                setESignaturePreview(reader.result);
-                setSignaturePosition({ x: 0, y: 0 });
-                setSignatureSize({ width: 100, height: 50 });
-            };
-            reader.readAsDataURL(file);
-        }
-    };
-
-    // Signature drag handlers
-    const handleSignatureMouseDown = (e) => {
-        if (e.button === 0 && !isResizing) {
-            setIsDraggingSignature(true);
-            setDragStart({
-                x: e.clientX - signaturePosition.x,
-                y: e.clientY - signaturePosition.y,
-            });
-        }
-    };
-
-    const handleMouseMove = (e) => {
-        if (isDraggingSignature && signatureContainerRef.current) {
-            const rect = signatureContainerRef.current.getBoundingClientRect();
-            let newX = e.clientX - dragStart.x - rect.left;
-            let newY = e.clientY - dragStart.y - rect.top;
-
-            // Keep signature within bounds
-            newX = Math.max(0, Math.min(newX, rect.width - signatureSize.width));
-            newY = Math.max(0, Math.min(newY, rect.height - signatureSize.height));
-
-            setSignaturePosition({ x: newX, y: newY });
-        }
-    };
-
-    const handleMouseUp = () => {
-        setIsDraggingSignature(false);
-    };
-
-    // Resize handlers
-    const handleResizeStart = (e) => {
-        e.stopPropagation();
-        setIsResizing(true);
-        setDragStart({ x: e.clientX, y: e.clientY });
-    };
-
-    const handleResizeMove = (e) => {
-        if (isResizing) {
-            const deltaX = e.clientX - dragStart.x;
-            const deltaY = e.clientY - dragStart.y;
-
-            const newWidth = Math.max(50, signatureSize.width + deltaX);
-            const newHeight = Math.max(30, signatureSize.height + deltaY);
-
-            setSignatureSize({ width: newWidth, height: newHeight });
-            setDragStart({ x: e.clientX, y: e.clientY });
-        }
-    };
-
-    const handleResizeEnd = () => {
-        setIsResizing(false);
-    };
-
-    // Add event listeners for dragging and resizing
-    useEffect(() => {
-        if (isDraggingSignature) {
-            document.addEventListener('mousemove', handleMouseMove);
-            document.addEventListener('mouseup', handleMouseUp);
-            return () => {
-                document.removeEventListener('mousemove', handleMouseMove);
-                document.removeEventListener('mouseup', handleMouseUp);
-            };
-        }
-    }, [isDraggingSignature, signaturePosition, signatureSize, dragStart]);
-
-    useEffect(() => {
-        if (isResizing) {
-            document.addEventListener('mousemove', handleResizeMove);
-            document.addEventListener('mouseup', handleResizeEnd);
-            return () => {
-                document.removeEventListener('mousemove', handleResizeMove);
-                document.removeEventListener('mouseup', handleResizeEnd);
-            };
-        }
-    }, [isResizing, signatureSize, dragStart]);
+    const handleESignatureUpload = (e) => {};
 
     // Auto-hide success message after 3 seconds
     useEffect(() => {
@@ -422,6 +466,20 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             return () => clearTimeout(timer);
         }
     }, [successMessage]);
+
+    // Fetch offices from API
+    useEffect(() => {
+        const fetchOffices = async () => {
+            try {
+                const response = await fetch('/api/offices');
+                const data = await response.json();
+                setOffices(data);
+            } catch (error) {
+                console.error('Error fetching offices:', error);
+            }
+        };
+        fetchOffices();
+    }, []);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -458,25 +516,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             return;
         }
         
-        // First upload e-signature if a new one was selected
-        if (eSignatureFile) {
-            const signatureFormData = new FormData();
-            signatureFormData.append('e_signature', eSignatureFile);
-            
-            try {
-                await fetch('/employee/upload-signature', {
-                    method: 'POST',
-                    body: signatureFormData,
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                    },
-                });
-            } catch (error) {
-                console.error('Error uploading signature:', error);
-            }
-        }
-        
-        // Then submit the form using fetch to avoid Inertia issues
+        // First submit the form using fetch to avoid Inertia issues
         try {
             const response = await fetch('/request/submit', {
                 method: 'POST',
@@ -495,7 +535,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             const data = await response.json();
             
             if (data.success) {
-                setSuccessMessage('Request submitted successfully! The HR head will review your request.');
+                setSuccessMessage('Request submitted successfully!');
                 setTimeout(() => {
                     window.location.href = '/employee_dashboard';
                 }, 2000);
@@ -523,7 +563,8 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                 {/* Back Arrow Button */}
                 <button
                     onClick={() => window.history.back()}
-                    className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                    className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                    aria-label="Back to previous page"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -576,17 +617,6 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                         </div>
                     </div>
                 )}
-
-                {/* Back Arrow Button */}
-                <button
-                    onClick={() => window.history.back()}
-                    className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
-                    aria-label="Back to previous page"
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                    </svg>
-                </button>
 
                 <main className="w-full px-10 py-12">
                     <form onSubmit={handleSubmit}>
@@ -697,14 +727,19 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                             <div className="grid md:grid-cols-2 gap-6">
                                 <div>
                                     <label className="text-sm font-semibold text-gray-700">Office <span className="text-red-500">*</span></label>
-                                    <input
-                                        type="text"
+                                    <select
                                         value={formData.office}
                                         onChange={(e) => setFormData({ ...formData, office: e.target.value })}
                                         className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
-                                        placeholder="Enter your office"
                                         required
-                                    />
+                                    >
+                                        <option value="">-- Select an Office --</option>
+                                        {offices.map((office) => (
+                                            <option key={office.id} value={office.name}>
+                                                {office.name}
+                                            </option>
+                                        ))}
+                                    </select>
                                 </div>
                                 <div>
                                     <label className="text-sm font-semibold text-gray-700">Contact No.</label>
@@ -717,64 +752,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                                 </div>
                             </div>
 
-                            <div className="grid md:grid-cols-2 gap-6">
-                                <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
-                                    <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Signature</h3>
-                                    <div 
-                                        ref={signatureContainerRef}
-                                        className="border border-dashed border-gray-300 rounded-lg p-4 min-h-[200px] bg-white flex items-center justify-center relative overflow-hidden select-none"
-                                        onMouseMove={handleMouseMove}
-                                        onMouseUp={handleMouseUp}
-                                    >
-                                        {eSignaturePreview ? (
-                                            <div
-                                                className="absolute bg-white border border-gray-400 rounded cursor-move hover:border-blue-500 transition-colors"
-                                                style={{
-                                                    left: `${signaturePosition.x}px`,
-                                                    top: `${signaturePosition.y}px`,
-                                                    width: `${signatureSize.width}px`,
-                                                    height: `${signatureSize.height}px`,
-                                                    cursor: isDraggingSignature ? 'grabbing' : 'grab',
-                                                }}
-                                                onMouseDown={handleSignatureMouseDown}
-                                            >
-                                                <img
-                                                    src={eSignaturePreview.startsWith('/') ? eSignaturePreview : eSignaturePreview}
-                                                    alt="Signature"
-                                                    className="w-full h-full object-contain pointer-events-none"
-                                                    draggable="false"
-                                                />
-                                                {/* Resize handle */}
-                                                <div
-                                                    className="absolute bottom-0 right-0 w-4 h-4 bg-blue-500 cursor-se-resize rounded-tr hover:bg-blue-700"
-                                                    onMouseDown={handleResizeStart}
-                                                    title="Drag to resize"
-                                                />
-                                            </div>
-                                        ) : (
-                                            <span className="text-sm text-gray-500">No signature uploaded - Upload and then drag/resize</span>
-                                        )}
-                                    </div>
-                                    <div className="mt-3 p-3 bg-blue-50 rounded text-xs text-blue-700 border border-blue-200">
-                                        <p>💡 <strong>How to use:</strong></p>
-                                        <p>1. Upload your signature image</p>
-                                        <p>2. Drag to move it around</p>
-                                        <p>3. Use the blue handle (bottom-right) to resize</p>
-                                    </div>
-                                    <input
-                                        type="file"
-                                        accept="image/*"
-                                        onChange={handleESignatureUpload}
-                                        className="mt-3 text-sm"
-                                    />
-                                    <input
-                                        type="text"
-                                        value={formData.signatureName}
-                                        readOnly
-                                        className="mt-3 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
-                                    />
-                                </div>
-
+                            <div className="grid md:grid-cols-1 gap-6">
                                 <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
                                     <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Validation Details</h3>
                                     <div className="grid grid-cols-1 gap-3">

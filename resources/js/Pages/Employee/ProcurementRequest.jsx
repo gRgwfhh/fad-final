@@ -300,7 +300,7 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0 }
                 <main className="w-full px-8 py-10">
                     <button
                         onClick={() => window.history.back()}
-                        className="fixed left-6 top-32 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
+                        className="fixed left-6 top-6 z-30 bg-white rounded-full p-4 hover:bg-gray-100 transition-all shadow-lg"
                         aria-label="Back to previous page"
                     >
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 text-[#091538]" fill="none" viewBox="0 0 24 24" stroke="currentColor">

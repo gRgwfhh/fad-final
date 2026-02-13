@@ -48,6 +48,8 @@ Route::get('/employee/budget/request', [CustomAuthController::class, 'employeeBu
 Route::get('/employee/budget/request/{requestId?}', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request');
 Route::get('/employee/accounting/request', [CustomAuthController::class, 'employeeAccountingRequest'])->name('employee.accounting.request');
 
+Route::get('/employee/review-log', [CustomAuthController::class, 'employeeReviewLog'])->name('employee.review.log');
+
 Route::post('/employee/profile/update', [CustomAuthController::class, 'updateEmployeeProfile'])->name('employee.profile.update');
 
 Route::post('/employee/upload-signature', [CustomAuthController::class, 'uploadEmployeeSignature'])->name('employee.upload.signature');
@@ -93,6 +95,13 @@ Route::get('/api/designations/{designation}/users', [DesignationController::clas
 Route::post('/api/designations', [DesignationController::class, 'store'])->name('designations.store');
 Route::put('/api/designations/{designation}', [DesignationController::class, 'update'])->name('designations.update');
 Route::delete('/api/designations/{designation}', [DesignationController::class, 'destroy'])->name('designations.destroy');
+
+// Office routes (for admin management)
+Route::get('/admin/manage-offices', [App\Http\Controllers\OfficeController::class, 'index'])->name('admin.manage-offices');
+Route::get('/api/offices', [App\Http\Controllers\OfficeController::class, 'getAll'])->name('offices.getAll');
+Route::post('/api/offices', [App\Http\Controllers\OfficeController::class, 'store'])->name('offices.store');
+Route::put('/api/offices/{id}', [App\Http\Controllers\OfficeController::class, 'update'])->name('offices.update');
+Route::delete('/api/offices/{id}', [App\Http\Controllers\OfficeController::class, 'destroy'])->name('offices.destroy');
 
 // Request management routes
 Route::post('/request/approve', [App\Http\Controllers\RequestController::class, 'approveRequest'])->name('request.approve');
