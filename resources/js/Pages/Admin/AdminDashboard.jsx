@@ -1,10 +1,288 @@
 import React, { useState } from 'react';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, usePage, useForm } from '@inertiajs/react';
 import Header from '../../Components/Header';
+import DesignationDropdown from '../../Components/DesignationDropdown';
 
 export default function AdminDashboard() {
     const { admin, statistics = {}, auditLogs = [], pendingRequests = [], completedRequests = [], archivedRequests = [] } = usePage().props;
     const [activeTab, setActiveTab] = useState(null);
+    const [showRegisterModal, setShowRegisterModal] = useState(false);
+    const [showDesignationsModal, setShowDesignationsModal] = useState(false);
+    const [showAddDesignationModal, setShowAddDesignationModal] = useState(false);
+    const [designations, setDesignations] = useState([]);
+    const [newDesignationName, setNewDesignationName] = useState('');
+    const [newDesignationDesc, setNewDesignationDesc] = useState('');
+    const [designationLoading, setDesignationLoading] = useState(false);
+    const [designationSuccess, setDesignationSuccess] = useState('');
+    const [designationError, setDesignationError] = useState('');
+    const [showOfficesModal, setShowOfficesModal] = useState(false);
+    const [showAddOfficeModal, setShowAddOfficeModal] = useState(false);
+    const [offices, setOffices] = useState([]);
+    const [newOfficeName, setNewOfficeName] = useState('');
+    const [newOfficeDescription, setNewOfficeDescription] = useState('');
+    const [officeLoading, setOfficeLoading] = useState(false);
+    const [officeSuccess, setOfficeSuccess] = useState('');
+    const [officeError, setOfficeError] = useState('');
+    
+    const { data, setData, post, processing, errors } = useForm({
+        first_name: '',
+        last_name: '',
+        department: '',
+        designation_id: '',
+        email: '',
+        password: '',
+        password_confirmation: '',
+    });
+
+    const departments = [
+        'Human Resources',
+        'Records',
+        'Budget',
+        'Accounting',
+        'Supplies',
+        'Procurement',
+    ];
+
+    const handleRegisterSubmit = (e) => {
+        e.preventDefault();
+        post('/register-head', {
+            onSuccess: () => {
+                setShowRegisterModal(false);
+                setData({
+                    first_name: '',
+                    last_name: '',
+                    department: '',
+                    designation_id: '',
+                    email: '',
+                    password: '',
+                    password_confirmation: '',
+                });
+            },
+        });
+    };
+
+    // Handle Escape key to close modals
+    React.useEffect(() => {
+        const fetchDesignations = async () => {
+            if (showDesignationsModal && designations.length === 0) {
+                try {
+                    const response = await fetch('/api/designations/list');
+                    const data = await response.json();
+                    setDesignations(data);
+                } catch (error) {
+                    console.error('Error fetching designations:', error);
+                    setDesignationError('Failed to load designations');
+                }
+            }
+        };
+        fetchDesignations();
+
+        const fetchOffices = async () => {
+            if (showOfficesModal && offices.length === 0) {
+                try {
+                    const response = await fetch('/api/offices');
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+                    const data = await response.json();
+                    setOffices(data);
+                    setOfficeError('');
+                } catch (error) {
+                    console.error('Error fetching offices:', error);
+                    setOfficeError('Failed to load offices');
+                }
+            }
+        };
+        fetchOffices();
+
+        const handleEscapeKey = (e) => {
+            if (e.key === 'Escape') {
+                if (showRegisterModal) {
+                    setShowRegisterModal(false);
+                }
+                if (showDesignationsModal) {
+                    setShowDesignationsModal(false);
+                }
+                if (showAddDesignationModal) {
+                    setShowAddDesignationModal(false);
+                }
+                if (showOfficesModal) {
+                    setShowOfficesModal(false);
+                }
+                if (showAddOfficeModal) {
+                    setShowAddOfficeModal(false);
+                }
+            }
+        };
+        window.addEventListener('keydown', handleEscapeKey);
+        return () => window.removeEventListener('keydown', handleEscapeKey);
+    }, [showRegisterModal, showDesignationsModal, showAddDesignationModal, showOfficesModal, showAddOfficeModal, designations.length, offices.length]);
+
+    const handleAddDesignation = async (e) => {
+        e.preventDefault();
+        
+        if (!newDesignationName.trim()) {
+            setDesignationError('Designation name is required');
+            return;
+        }
+
+        setDesignationLoading(true);
+        setDesignationError('');
+        setDesignationSuccess('');
+
+        try {
+            const response = await fetch('/api/designations', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
+                },
+                body: JSON.stringify({
+                    name: newDesignationName,
+                    description: newDesignationDesc,
+                }),
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                setDesignationSuccess('Designation added successfully');
+                setNewDesignationName('');
+                setNewDesignationDesc('');
+                setShowAddDesignationModal(false);
+                const listResponse = await fetch('/api/designations/list');
+                const listData = await listResponse.json();
+                setDesignations(listData);
+                setTimeout(() => setDesignationSuccess(''), 3000);
+            } else {
+                setDesignationError(data.message || 'Failed to add designation');
+            }
+        } catch (error) {
+            setDesignationError('Error adding designation');
+            console.error('Error:', error);
+        } finally {
+            setDesignationLoading(false);
+        }
+    };
+
+    const handleDeleteDesignation = async (designationId) => {
+        if (!confirm('Are you sure you want to delete this designation?')) {
+            return;
+        }
+
+        setDesignationLoading(true);
+        setDesignationError('');
+        setDesignationSuccess('');
+
+        try {
+            const response = await fetch(`/api/designations/${designationId}`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
+                },
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                setDesignationSuccess('Designation deleted successfully');
+                const listResponse = await fetch('/api/designations/list');
+                const listData = await listResponse.json();
+                setDesignations(listData);
+                setTimeout(() => setDesignationSuccess(''), 3000);
+            } else {
+                setDesignationError(data.message || 'Failed to delete designation');
+            }
+        } catch (error) {
+            setDesignationError('Error deleting designation');
+            console.error('Error:', error);
+        } finally {
+            setDesignationLoading(false);
+        }
+    };
+
+    const handleAddOffice = async (e) => {
+        e.preventDefault();
+        
+        if (!newOfficeName.trim()) {
+            setOfficeError('Office name is required');
+            return;
+        }
+
+        setOfficeLoading(true);
+        setOfficeError('');
+        setOfficeSuccess('');
+
+        try {
+            const response = await fetch('/api/offices', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
+                },
+                body: JSON.stringify({
+                    name: newOfficeName,
+                    description: newOfficeDescription,
+                }),
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                setOfficeSuccess('Office added successfully');
+                setNewOfficeName('');
+                setNewOfficeDescription('');
+                setShowAddOfficeModal(false);
+                const listResponse = await fetch('/api/offices');
+                const listData = await listResponse.json();
+                setOffices(listData);
+                setTimeout(() => setOfficeSuccess(''), 3000);
+            } else {
+                setOfficeError(data.message || 'Failed to add office');
+            }
+        } catch (error) {
+            setOfficeError('Error adding office');
+            console.error('Error:', error);
+        } finally {
+            setOfficeLoading(false);
+        }
+    };
+
+    const handleDeleteOffice = async (officeId) => {
+        if (!confirm('Are you sure you want to delete this office?')) {
+            return;
+        }
+
+        setOfficeLoading(true);
+        setOfficeError('');
+        setOfficeSuccess('');
+
+        try {
+            const response = await fetch(`/api/offices/${officeId}`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
+                },
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                setOfficeSuccess('Office deleted successfully');
+                const listResponse = await fetch('/api/offices');
+                const listData = await listResponse.json();
+                setOffices(listData);
+                setTimeout(() => setOfficeSuccess(''), 3000);
+            } else {
+                setOfficeError(data.message || 'Failed to delete office');
+            }
+        } catch (error) {
+            setOfficeError('Error deleting office');
+            console.error('Error:', error);
+        } finally {
+            setOfficeLoading(false);
+        }
+    };
     
     // Pagination state for all tables
     const [auditPage, setAuditPage] = useState(1);
@@ -268,8 +546,8 @@ export default function AdminDashboard() {
 
             <main className="px-10 py-10">
                 {/* Statistics Overview */}
-                <section className="w-full grid grid-cols-1 lg:grid-cols-2 gap-10">
-                    <div className="bg-white rounded-2xl shadow-2xl border border-white/70">
+                <section className="w-full grid grid-cols-1 lg:grid-cols-5 gap-10">
+                    <div className="bg-white rounded-2xl shadow-2xl border border-white/70 lg:col-span-2">
                         <div className="px-8 pt-6 pb-3">
                             <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">Requests Statistics</h2>
                         </div>
@@ -295,7 +573,7 @@ export default function AdminDashboard() {
                         </div>
                     </div>
 
-                    <div className="bg-white rounded-2xl shadow-2xl border border-white/70">
+                    <div className="bg-white rounded-2xl shadow-2xl border border-white/70 lg:col-span-3">
                         <div className="px-8 pt-6 pb-3">
                             <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">Account Statistics</h2>
                         </div>
@@ -318,16 +596,19 @@ export default function AdminDashboard() {
                             ))}
                         </div>
                         <div className="px-8 pb-8">
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                <Link href="/admin/manage-accounts" className="bg-blue-600 text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-blue-700 transition">
-                                    Manage Accounts
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                                    <button onClick={() => setShowRegisterModal(true)} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
+                                    Register Account
+                                </button>
+                                    <Link href="/admin/manage-accounts" className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
+                                    Accounts
                                 </Link>
-                                <Link href="/admin/manage-designations" className="bg-purple-600 text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-purple-700 transition">
+                                    <button onClick={() => { setShowDesignationsModal(true); setShowOfficesModal(false); setActiveTab(null); }} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
                                     Manage Designations
-                                </Link>
-                                <Link href="/admin/manage-offices" className="bg-teal-600 text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-teal-700 transition">
+                                </button>
+                                    <button onClick={() => { setShowOfficesModal(true); setShowDesignationsModal(false); setActiveTab(null); }} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
                                     Manage Offices
-                                </Link>
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -335,18 +616,15 @@ export default function AdminDashboard() {
 
                 {/* Action Cards */}
                 <section className="w-full mt-12">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-                        <Link href="/register-head" className="bg-white rounded-2xl shadow-2xl p-8 flex items-center gap-8 hover:bg-gray-50 transition-colors">
-                            <div className="w-20 h-20 rounded-full bg-green-100 flex items-center justify-center text-green-900 font-bold text-2xl">➕</div>
-                            <span className="text-[#091538] font-black uppercase tracking-widest">Register Account</span>
-                        </Link>
-                    </div>
-
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mt-10">
                         {['audit', 'pending', 'completed', 'archives'].map((tab) => (
                             <button
                                 key={tab}
-                                onClick={() => setActiveTab(tab)}
+                                onClick={() => {
+                                    setActiveTab(tab);
+                                    setShowDesignationsModal(false);
+                                    setShowOfficesModal(false);
+                                }}
                                 className={`rounded-full shadow-xl px-6 py-3 text-center transition-all font-black uppercase text-xs tracking-widest ${
                                     activeTab === tab 
                                     ? 'bg-[#091538] text-white border-2 border-white' 
@@ -360,7 +638,7 @@ export default function AdminDashboard() {
                 </section>
 
                 {/* Table Section */}
-                {activeTab && (
+                {!showDesignationsModal && !showOfficesModal && activeTab && (
                     <section className="bg-white rounded-2xl shadow-2xl w-full mt-12 mb-12 animate-in fade-in slide-in-from-bottom-4 duration-300">
                         <div className="px-8 pt-6 pb-3 flex justify-between items-center border-b border-gray-100">
                             <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">
@@ -370,6 +648,395 @@ export default function AdminDashboard() {
                         </div>
                         {renderTableContent()}
                     </section>
+                )}
+
+                {/* Designations Table Section */}
+                {showDesignationsModal && !showOfficesModal && !activeTab && (
+                    <section className="bg-white rounded-2xl shadow-2xl w-full mt-12 mb-12 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                        <div className="px-8 pt-6 pb-3 flex justify-between items-center border-b border-gray-100">
+                            <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">
+                                Designations
+                            </h2>
+                            <button onClick={() => setShowDesignationsModal(false)} className="text-gray-400 hover:text-red-500 text-sm font-bold">Close ✕</button>
+                        </div>
+
+                        {designationSuccess && (
+                            <div className="px-8 pt-6 pb-0">
+                                <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {designationSuccess}
+                                </div>
+                            </div>
+                        )}
+
+                        {designationError && (
+                            <div className="px-8 pt-6 pb-0">
+                                <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {designationError}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="px-8 py-6">
+                            <button
+                                onClick={() => setShowAddDesignationModal(true)}
+                                disabled={designationLoading}
+                                className="bg-[#091538] text-white px-6 py-2 rounded-lg font-bold uppercase text-sm hover:bg-[#060a1f] transition disabled:opacity-50"
+                            >
+                                + Add New Designation
+                            </button>
+                        </div>
+
+                        <div className="px-8 pb-6 overflow-x-auto">
+                            {designations.length > 0 ? (
+                                <table className="w-full">
+                                    <thead>
+                                        <tr className="border-b border-gray-300">
+                                            <th className="text-left px-4 py-3 text-xs uppercase text-gray-600 font-bold">Name</th>
+                                            <th className="text-left px-4 py-3 text-xs uppercase text-gray-600 font-bold">Description</th>
+                                            <th className="text-left px-4 py-3 text-xs uppercase text-gray-600 font-bold">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {designations.map((designation) => (
+                                            <tr key={designation.id} className="border-b border-gray-200 hover:bg-gray-50">
+                                                <td className="px-4 py-3 text-sm text-gray-700 font-semibold">{designation.name}</td>
+                                                <td className="px-4 py-3 text-sm text-gray-600">{designation.description || '-'}</td>
+                                                <td className="px-4 py-3 text-sm">
+                                                    <button
+                                                        onClick={() => handleDeleteDesignation(designation.id)}
+                                                        disabled={designationLoading}
+                                                        className="text-red-500 hover:text-red-700 font-bold transition disabled:opacity-50"
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            ) : (
+                                <p className="text-gray-500 text-center py-6">No designations found</p>
+                            )}
+                        </div>
+                    </section>
+                )}
+
+                {/* Offices Table Section */}
+                {showOfficesModal && !showDesignationsModal && !activeTab && (
+                    <section className="bg-white rounded-2xl shadow-2xl w-full mt-12 mb-12 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                        <div className="px-8 pt-6 pb-3 flex justify-between items-center border-b border-gray-100">
+                            <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">
+                                Offices
+                            </h2>
+                            <button onClick={() => setShowOfficesModal(false)} className="text-gray-400 hover:text-red-500 text-sm font-bold">Close ✕</button>
+                        </div>
+
+                        {officeSuccess && (
+                            <div className="px-8 pt-6 pb-0">
+                                <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {officeSuccess}
+                                </div>
+                            </div>
+                        )}
+
+                        {officeError && (
+                            <div className="px-8 pt-6 pb-0">
+                                <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {officeError}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="px-8 py-6">
+                            <button
+                                onClick={() => setShowAddOfficeModal(true)}
+                                disabled={officeLoading}
+                                className="bg-[#091538] text-white px-6 py-2 rounded-lg font-bold uppercase text-sm hover:bg-[#060a1f] transition disabled:opacity-50"
+                            >
+                                + Add New Office
+                            </button>
+                        </div>
+
+                        <div className="px-8 pb-6 overflow-x-auto">
+                            {offices.length > 0 ? (
+                                <table className="w-full">
+                                    <thead>
+                                        <tr className="border-b border-gray-300">
+                                            <th className="text-left px-4 py-3 text-xs uppercase text-gray-600 font-bold">Name</th>
+                                            <th className="text-left px-4 py-3 text-xs uppercase text-gray-600 font-bold">Description</th>
+                                            <th className="text-left px-4 py-3 text-xs uppercase text-gray-600 font-bold">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {offices.map((office) => (
+                                            <tr key={office.id} className="border-b border-gray-200 hover:bg-gray-50">
+                                                <td className="px-4 py-3 text-sm text-gray-700 font-semibold">{office.name}</td>
+                                                <td className="px-4 py-3 text-sm text-gray-600">{office.description || '-'}</td>
+                                                <td className="px-4 py-3 text-sm">
+                                                    <button
+                                                        onClick={() => handleDeleteOffice(office.id)}
+                                                        disabled={officeLoading}
+                                                        className="text-red-500 hover:text-red-700 font-bold transition disabled:opacity-50"
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            ) : (
+                                <p className="text-gray-500 text-center py-6">No offices found</p>
+                            )}
+                        </div>
+                    </section>
+                )}
+
+                {/* Register Head Modal */}
+                {showRegisterModal && (
+                    <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+                        <div className="bg-white p-8 rounded-2xl shadow-2xl max-w-lg w-full max-h-screen overflow-y-auto">
+                            <div className="flex justify-between items-center mb-6">
+                                <h2 className="text-3xl font-black text-[#091538] uppercase">Register Head</h2>
+                                <button 
+                                    onClick={() => setShowRegisterModal(false)}
+                                    className="text-gray-400 hover:text-red-500 text-2xl font-bold transition"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+
+                            {Object.keys(errors).length > 0 && (
+                                <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {Object.values(errors)[0]}
+                                </div>
+                            )}
+
+                            <form onSubmit={handleRegisterSubmit} className="space-y-4">
+                                <input 
+                                    type="text" 
+                                    placeholder="First Name" 
+                                    value={data.first_name}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setData('first_name', e.target.value)} 
+                                />
+                                {errors.first_name && <p className="text-red-500 text-sm">{errors.first_name}</p>}
+
+                                <input 
+                                    type="text" 
+                                    placeholder="Last Name" 
+                                    value={data.last_name}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setData('last_name', e.target.value)} 
+                                />
+                                {errors.last_name && <p className="text-red-500 text-sm">{errors.last_name}</p>}
+
+                                <select 
+                                    value={data.department}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setData('department', e.target.value)}
+                                >
+                                    <option value="">Select Department</option>
+                                    {departments.map((dept) => (
+                                        <option key={dept} value={dept}>{dept}</option>
+                                    ))}
+                                </select>
+                                {errors.department && <p className="text-red-500 text-sm">{errors.department}</p>}
+
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-2">Designation</label>
+                                    <DesignationDropdown 
+                                        value={data.designation_id}
+                                        onChange={(id) => setData('designation_id', id)}
+                                        placeholder="Select designation..."
+                                    />
+                                    {errors.designation_id && <p className="text-red-500 text-sm">{errors.designation_id}</p>}
+                                </div>
+
+                                <input 
+                                    type="email" 
+                                    placeholder="Email" 
+                                    value={data.email}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setData('email', e.target.value)} 
+                                />
+                                {errors.email && <p className="text-red-500 text-sm">{errors.email}</p>}
+
+                                <input 
+                                    type="password" 
+                                    placeholder="Password" 
+                                    value={data.password}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setData('password', e.target.value)} 
+                                />
+                                {errors.password && <p className="text-red-500 text-sm">{errors.password}</p>}
+
+                                <input 
+                                    type="password" 
+                                    placeholder="Confirm Password" 
+                                    value={data.password_confirmation}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setData('password_confirmation', e.target.value)} 
+                                />
+                                {errors.password_confirmation && <p className="text-red-500 text-sm">{errors.password_confirmation}</p>}
+
+                                <div className="flex gap-4 pt-4">
+                                    <button 
+                                        type="submit" 
+                                        disabled={processing}
+                                        className="flex-1 bg-[#091538] text-white font-bold px-6 py-3 rounded-xl hover:bg-[#060a1f] transition uppercase disabled:opacity-50"
+                                    >
+                                        Register Head
+                                    </button>
+                                    <button 
+                                        type="button" 
+                                        onClick={() => setShowRegisterModal(false)}
+                                        className="flex-1 bg-gray-300 text-gray-700 font-bold px-6 py-3 rounded-xl hover:bg-gray-400 transition uppercase"
+                                    >
+                                        Cancel
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                )}
+
+                {/* Add New Designation Modal */}
+                {showAddDesignationModal && (
+                    <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+                        <div className="bg-white p-8 rounded-2xl shadow-2xl max-w-2xl w-full">
+                            <div className="flex justify-between items-center mb-6">
+                                <h2 className="text-2xl font-black text-[#091538] uppercase">Add New Designation</h2>
+                                <button 
+                                    onClick={() => setShowAddDesignationModal(false)}
+                                    className="text-gray-400 hover:text-red-500 text-2xl font-bold transition"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+
+                            {designationSuccess && (
+                                <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {designationSuccess}
+                                </div>
+                            )}
+
+                            {designationError && (
+                                <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {designationError}
+                                </div>
+                            )}
+
+                            <form onSubmit={handleAddDesignation} className="space-y-4">
+                                <input 
+                                    type="text" 
+                                    placeholder="Designation Name" 
+                                    value={newDesignationName}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setNewDesignationName(e.target.value)} 
+                                    autoFocus
+                                />
+
+                                <textarea 
+                                    placeholder="Description (optional)" 
+                                    value={newDesignationDesc}
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538] resize-none" 
+                                    rows="3"
+                                    onChange={e => setNewDesignationDesc(e.target.value)} 
+                                />
+
+                                <div className="flex gap-4 pt-4">
+                                    <button 
+                                        type="submit" 
+                                        disabled={designationLoading}
+                                        className="flex-1 bg-[#091538] text-white font-bold px-6 py-3 rounded-xl hover:bg-[#060a1f] transition uppercase disabled:opacity-50"
+                                    >
+                                        Add Designation
+                                    </button>
+                                    <button 
+                                        type="button" 
+                                        onClick={() => setShowAddDesignationModal(false)}
+                                        className="flex-1 bg-gray-300 text-gray-700 font-bold px-6 py-3 rounded-xl hover:bg-gray-400 transition uppercase"
+                                    >
+                                        Cancel
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                )}
+
+                {/* Add New Office Modal */}
+                {showAddOfficeModal && (
+                    <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+                        <div className="bg-white p-8 rounded-2xl shadow-2xl max-w-2xl w-full">
+                            <div className="flex justify-between items-center mb-6">
+                                <h2 className="text-2xl font-black text-[#091538] uppercase">Add New Office</h2>
+                                <button 
+                                    onClick={() => setShowAddOfficeModal(false)}
+                                    className="text-gray-400 hover:text-red-500 text-2xl font-bold transition"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+
+                            {officeSuccess && (
+                                <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {officeSuccess}
+                                </div>
+                            )}
+
+                            {officeError && (
+                                <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {officeError}
+                                </div>
+                            )}
+
+                            <form onSubmit={handleAddOffice} className="space-y-4">
+                                <input 
+                                    type="text" 
+                                    placeholder="Office Name" 
+                                    value={newOfficeName}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setNewOfficeName(e.target.value)} 
+                                    autoFocus
+                                />
+
+                                <textarea 
+                                    placeholder="Description (optional)" 
+                                    value={newOfficeDescription}
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538] resize-none" 
+                                    rows="3"
+                                    onChange={e => setNewOfficeDescription(e.target.value)} 
+                                />
+
+                                <div className="flex gap-4 pt-4">
+                                    <button 
+                                        type="submit" 
+                                        disabled={officeLoading}
+                                        className="flex-1 bg-[#091538] text-white font-bold px-6 py-3 rounded-xl hover:bg-[#060a1f] transition uppercase disabled:opacity-50"
+                                    >
+                                        Add Office
+                                    </button>
+                                    <button 
+                                        type="button" 
+                                        onClick={() => setShowAddOfficeModal(false)}
+                                        className="flex-1 bg-gray-300 text-gray-700 font-bold px-6 py-3 rounded-xl hover:bg-gray-400 transition uppercase"
+                                    >
+                                        Cancel
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
                 )}
             </main>
         </div>

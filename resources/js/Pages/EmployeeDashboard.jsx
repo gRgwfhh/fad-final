@@ -43,12 +43,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                         >
                             <span className="font-black text-[#091538] text-2xl uppercase tracking-tight">Accounting</span>
                         </Link>
-                        <button
-                            type="button"
-                            className="w-full max-w-[420px] h-[120px] bg-white rounded-[20px] shadow-2xl flex items-center justify-center relative transition-all hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-blue-200"
-                        >
-                            <span className="font-black text-[#091538] text-2xl uppercase tracking-tight">Accounting</span>
-                        </button>
                         <Link
                             href="/employee/review-log"
                             className="w-full max-w-[420px] h-[120px] bg-white rounded-[20px] shadow-2xl flex items-center justify-center relative transition-all hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-blue-200"

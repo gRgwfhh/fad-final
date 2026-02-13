@@ -38,7 +38,7 @@ export default function ManageAccounts() {
                     <span>Back to Admin Dashboard</span>
                 </a>
                 {/* Toggle/Tab Buttons */}
-                <div className="max-w-6xl mx-auto mb-8 flex items-center justify-between">
+                <div className="w-full mb-8 flex items-center justify-between">
                     {/* Tab Buttons */}
                     <div className="flex gap-4">
                         <button
@@ -75,7 +75,7 @@ export default function ManageAccounts() {
                 </div>
 
                 {/* Statistics Overview */}
-                <section className="bg-white rounded-2xl shadow-2xl max-w-6xl mx-auto mb-12">
+                <section className="bg-white rounded-2xl shadow-2xl w-full mb-12">
                     <div className="px-8 pt-6 pb-3">
                         <h2 className="text-[#091538] font-black uppercase text-sm tracking-widest">Statistics Overview</h2>
                     </div>
@@ -101,8 +101,8 @@ export default function ManageAccounts() {
                 </section>
 
                 {/* Accounts Grid */}
-                <section className="max-w-6xl mx-auto">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                <section className="w-full">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-8">
                         {accounts.length > 0 ? (
                             accounts.map((account, index) => (
                                 <div
