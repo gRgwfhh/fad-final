@@ -597,16 +597,16 @@ export default function AdminDashboard() {
                         </div>
                         <div className="px-8 pb-8">
                             <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                                    <button onClick={() => setShowRegisterModal(true)} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
+                                <button onClick={() => setShowRegisterModal(true)} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
                                     Register Account
                                 </button>
-                                    <Link href="/admin/manage-accounts" className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
-                                    Accounts
+                                <Link href="/admin/manage-accounts" className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition flex items-center justify-center">
+                                    Manage Accounts
                                 </Link>
-                                    <button onClick={() => { setShowDesignationsModal(true); setShowOfficesModal(false); setActiveTab(null); }} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
+                                <button onClick={() => { setShowDesignationsModal(true); setShowOfficesModal(false); setActiveTab(null); }} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
                                     Manage Designations
                                 </button>
-                                    <button onClick={() => { setShowOfficesModal(true); setShowDesignationsModal(false); setActiveTab(null); }} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
+                                <button onClick={() => { setShowOfficesModal(true); setShowDesignationsModal(false); setActiveTab(null); }} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
                                     Manage Offices
                                 </button>
                             </div>

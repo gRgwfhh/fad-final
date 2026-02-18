@@ -195,6 +195,33 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
         };
     }, [notificationOpen, dropdownOpen, profileOpen, logoutOpen]);
 
+    // Listen for real-time notifications
+    useEffect(() => {
+        if (!window.Echo || !user) return;
+
+        const userId = user.id;
+        const channelName = `${role}.${userId}`;
+
+        console.log(`Subscribing to private channel: ${channelName}`);
+
+        const channel = window.Echo.private(channelName)
+            .listen('.NotificationSent', (event) => {
+                console.log('New notification received:', event);
+                
+                // Add notification to the list
+                setNotifications(prev => [event.notification, ...prev]);
+                
+                // Increment unread count
+                setNotificationCount(prev => prev + 1);
+            });
+
+        return () => {
+            console.log(`Unsubscribing from channel: ${channelName}`);
+            channel.stopListening('.NotificationSent');
+            window.Echo.leave(channelName);
+        };
+    }, [user, role]);
+
     const handleNotificationClick = async () => {
         setNotificationOpen(!notificationOpen);
         setDropdownOpen(false);

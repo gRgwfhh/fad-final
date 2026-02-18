@@ -601,10 +601,77 @@ class CustomAuthController extends Controller
             ->where('is_read', false)
             ->count();
 
+        // Fetch approved requests
+        $approvedRequests = DB::table('requests')
+            ->join('employees', 'requests.employee_id', '=', 'employees.id')
+            ->where('requests.employee_id', $id)
+            ->where('requests.status', 'approved')
+            ->orderBy('requests.submitted_at', 'desc')
+            ->select(
+                'requests.id',
+                'requests.title',
+                'requests.form_type',
+                'requests.description',
+                'requests.submitted_at',
+                'employees.first_name',
+                'employees.last_name',
+                'employees.email',
+                'employees.contact',
+                'employees.dob'
+            )
+            ->get()
+            ->map(function ($request) {
+                return [
+                    'id' => $request->id,
+                    'title' => $request->title,
+                    'form_type' => $request->form_type,
+                    'description' => $request->description,
+                    'date' => date('Y-m-d', strtotime($request->submitted_at)),
+                    'first_name' => $request->first_name,
+                    'last_name' => $request->last_name,
+                    'email' => $request->email,
+                    'contact' => $request->contact,
+                    'dob' => $request->dob,
+                ];
+            });
+
+        // Fetch rejected requests
+        $rejectedRequests = DB::table('requests')
+            ->where('employee_id', $id)
+            ->where('status', 'rejected')
+            ->orderBy('submitted_at', 'desc')
+            ->get()
+            ->map(function ($request) {
+                return [
+                    'id' => $request->id,
+                    'title' => $request->title,
+                    'form_type' => $request->form_type,
+                    'date' => date('Y-m-d', strtotime($request->submitted_at)),
+                ];
+            });
+
+        // Fetch pending requests
+        $pendingRequests = DB::table('requests')
+            ->where('employee_id', $id)
+            ->where('status', 'pending')
+            ->orderBy('submitted_at', 'desc')
+            ->get()
+            ->map(function ($request) {
+                return [
+                    'id' => $request->id,
+                    'title' => $request->title,
+                    'form_type' => $request->form_type,
+                    'date' => date('Y-m-d', strtotime($request->submitted_at)),
+                ];
+            });
+
         return Inertia::render('EmployeeDashboard', [
             'employee' => $employee,
             'unreadNotifications' => $unreadCount,
             'status' => $request->query('status', null),
+            'approvedRequests' => $approvedRequests,
+            'rejectedRequests' => $rejectedRequests,
+            'pendingRequests' => $pendingRequests,
         ]);
     }
 

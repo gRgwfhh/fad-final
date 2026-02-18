@@ -157,5 +157,18 @@ Route::middleware('auth')->group(function () {
 // User Registration Route using UserController
 Route::post('/register', [UserController::class, 'store'])->name('register.store');
 
+// Test route for broadcasting (for development/testing purposes)
+Route::get('/test-broadcast', function () {
+    $order = [
+        'customer_name' => 'Test Customer',
+        'total' => 99.99,
+        'created_at' => now()->toDateTimeString(),
+    ];
+    
+    event(new \App\Events\OrderPlaced($order));
+    
+    return response()->json(['message' => 'Event broadcasted!', 'order' => $order]);
+})->name('test.broadcast');
+
 // Optional: You can comment this out if you want to use our custom AuthController exclusively
 // require __DIR__.'/auth.php';

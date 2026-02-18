@@ -6,6 +6,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use App\Helpers\AuditLogger;
+use App\Events\NotificationSent;
+use App\Events\RequestUpdated;
 
 class RequestController extends Controller
 {
@@ -73,7 +75,7 @@ class RequestController extends Controller
 
         // Notify employee about approval
         if ($req && $req->employee_id) {
-            DB::table('notifications')->insert([
+            $notificationId = DB::table('notifications')->insertGetId([
                 'recipient_role' => 'employee',
                 'recipient_id' => $req->employee_id,
                 'type' => 'request_approved',
@@ -84,6 +86,14 @@ class RequestController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            // Broadcast notification event
+            $notification = DB::table('notifications')->where('id', $notificationId)->first();
+            event(new NotificationSent($notification, 'employee', $req->employee_id));
+
+            // Broadcast request update event
+            $updatedRequest = DB::table('requests')->where('id', $validated['request_id'])->first();
+            event(new RequestUpdated($updatedRequest, 'approved', $req->employee_id));
         }
 
         // Get user info based on role
@@ -140,7 +150,7 @@ class RequestController extends Controller
 
         // Notify employee about rejection
         if ($req && $req->employee_id) {
-            DB::table('notifications')->insert([
+            $notificationId = DB::table('notifications')->insertGetId([
                 'recipient_role' => 'employee',
                 'recipient_id' => $req->employee_id,
                 'type' => 'request_rejected',
@@ -151,6 +161,14 @@ class RequestController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            // Broadcast notification event
+            $notification = DB::table('notifications')->where('id', $notificationId)->first();
+            event(new NotificationSent($notification, 'employee', $req->employee_id));
+
+            // Broadcast request update event
+            $updatedRequest = DB::table('requests')->where('id', $validated['request_id'])->first();
+            event(new RequestUpdated($updatedRequest, 'rejected', $req->employee_id));
         }
 
         // Get user info based on role
@@ -286,7 +304,7 @@ class RequestController extends Controller
 
         // Create notification for the assigned head
         if ($assignedToId && $assignedRole === 'head') {
-            DB::table('notifications')->insert([
+            $notificationId = DB::table('notifications')->insertGetId([
                 'recipient_role' => 'head',
                 'recipient_id' => $assignedToId,
                 'type' => 'request_submitted',
@@ -297,6 +315,10 @@ class RequestController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            // Broadcast notification event
+            $notification = DB::table('notifications')->where('id', $notificationId)->first();
+            event(new NotificationSent($notification, 'head', $assignedToId));
         }
 
         // Log the action
