@@ -171,6 +171,21 @@ class RequestController extends Controller
             event(new RequestUpdated($updatedRequest, 'rejected', $req->employee_id));
         }
 
+        // Notify employee about rejection
+        if ($req && $req->employee_id) {
+            DB::table('notifications')->insert([
+                'recipient_role' => 'employee',
+                'recipient_id' => $req->employee_id,
+                'type' => 'request_rejected',
+                'title' => 'Human Resources Request Declined',
+                'message' => 'Your human resources request has been declined.',
+                'related_request_id' => $req->id,
+                'is_read' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
         // Get user info based on role
         $userId = $request->session()->get('user_id');
         if ($role === 'admin') {

@@ -528,6 +528,90 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         fetchOffices();
     }, []);
 
+    // Signature drag handlers
+    const handleSignatureMouseDown = (e) => {
+        if (e.button === 0 && !isResizing) {
+            setIsDraggingSignature(true);
+            setDragStart({
+                x: e.clientX - signaturePosition.x,
+                y: e.clientY - signaturePosition.y,
+            });
+        }
+    };
+
+    const handleMouseMove = (e) => {
+        if (isDraggingSignature && signatureContainerRef.current) {
+            const rect = signatureContainerRef.current.getBoundingClientRect();
+            let newX = e.clientX - dragStart.x - rect.left;
+            let newY = e.clientY - dragStart.y - rect.top;
+
+            // Keep signature within bounds
+            newX = Math.max(0, Math.min(newX, rect.width - signatureSize.width));
+            newY = Math.max(0, Math.min(newY, rect.height - signatureSize.height));
+
+            setSignaturePosition({ x: newX, y: newY });
+        }
+    };
+
+    const handleMouseUp = () => {
+        setIsDraggingSignature(false);
+    };
+
+    // Resize handlers
+    const handleResizeStart = (e) => {
+        e.stopPropagation();
+        setIsResizing(true);
+        setDragStart({ x: e.clientX, y: e.clientY });
+    };
+
+    const handleResizeMove = (e) => {
+        if (isResizing) {
+            const deltaX = e.clientX - dragStart.x;
+            const deltaY = e.clientY - dragStart.y;
+
+            const newWidth = Math.max(50, signatureSize.width + deltaX);
+            const newHeight = Math.max(30, signatureSize.height + deltaY);
+
+            setSignatureSize({ width: newWidth, height: newHeight });
+            setDragStart({ x: e.clientX, y: e.clientY });
+        }
+    };
+
+    const handleResizeEnd = () => {
+        setIsResizing(false);
+    };
+
+    // Add event listeners for dragging and resizing
+    useEffect(() => {
+        if (isDraggingSignature) {
+            document.addEventListener('mousemove', handleMouseMove);
+            document.addEventListener('mouseup', handleMouseUp);
+            return () => {
+                document.removeEventListener('mousemove', handleMouseMove);
+                document.removeEventListener('mouseup', handleMouseUp);
+            };
+        }
+    }, [isDraggingSignature, signaturePosition, signatureSize, dragStart]);
+
+    useEffect(() => {
+        if (isResizing) {
+            document.addEventListener('mousemove', handleResizeMove);
+            document.addEventListener('mouseup', handleResizeEnd);
+            return () => {
+                document.removeEventListener('mousemove', handleResizeMove);
+                document.removeEventListener('mouseup', handleResizeEnd);
+            };
+        }
+    }, [isResizing, signatureSize, dragStart]);
+
+    // Auto-hide success message after 3 seconds
+    useEffect(() => {
+        if (successMessage) {
+            const timer = setTimeout(() => setSuccessMessage(''), 3000);
+            return () => clearTimeout(timer);
+        }
+    }, [successMessage]);
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         
