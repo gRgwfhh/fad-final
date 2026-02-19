@@ -271,56 +271,14 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                         notification.type === 'procurement_request_rejected' ||
                         notification.type === 'request_approved' ||
                         notification.type === 'request_rejected' ||
-                        notification.type === 'budget_request_approved' ||
-                        notification.type === 'budget_request_rejected' ||
-                        notification.type === 'supplies_approved' ||
-                        notification.type === 'supplies_rejected' ||
-                        notification.type === 'rfq_approved' ||
-                        notification.type === 'rfq_rejected' ||
                         notification.type === 'request_completed') {
-                        
-                        // For approved procurement requests, navigate to RFQ form
-                        if (notification.type === 'procurement_request_approved') {
-                            router.visit(`/employee/rfq/create/${notification.related_request_id}`);
-                        } else if (notification.type === 'procurement_request_rejected') {
-                            router.visit(`/employee/document/${notification.related_request_id}`);
-                        } else if (notification.type === 'budget_request_approved' || 
-                            notification.type === 'budget_request_rejected') {
-                            router.visit(`/employee/budget/request/${notification.related_request_id}`);
-                        } else if (notification.type === 'supplies_approved' || 
-                                   notification.type === 'supplies_rejected') {
-                            router.visit('/employee/supplies/request');
-                        } else if (notification.type === 'rfq_approved' || 
-                                   notification.type === 'rfq_rejected') {
-                            router.visit('/employee_dashboard');
-                        } else {
-                            // Navigate to the document viewer for other request types
-                            router.visit(`/employee/document/${notification.related_request_id}`);
-                        }
+                        // Navigate to the document viewer
+                        router.visit(`/employee/document/${notification.related_request_id}`);
                     } else {
                         router.visit('/employee_dashboard');
                     }
                 } else if (role === 'head') {
-                    // For heads, check notification type
-                    if (notification.type === 'budget_liquidation_submitted') {
-                        // Navigate to liquidations page
-                        router.visit('/head/budget/liquidations');
-                    } else if (notification.type === 'supplies_request') {
-                        // Navigate to supplies requests page
-                        router.visit('/head/supplies/requests');
-                    } else if (notification.type === 'procurement_request_submitted' ||
-                               notification.type === 'procurement_request_approved' ||
-                               notification.type === 'procurement_request_rejected') {
-                        // Navigate to procurement requests page
-                        router.visit('/head/procurement/requests');
-                    } else if (notification.type === 'rfq_submitted' ||
-                               notification.type === 'rfq_approved' ||
-                               notification.type === 'rfq_rejected') {
-                        // Navigate to RFQ requests page
-                        router.visit('/head/rfq/requests');
-                    } else {
-                        router.visit(`/head/requests?request_id=${notification.related_request_id}`);
-                    }
+                    router.visit(`/head/requests?request_id=${notification.related_request_id}`);
                 } else {
                     router.visit('/employee_dashboard');
                 }
@@ -429,11 +387,9 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                         <div className="divide-y divide-gray-100">
                             {notifications.length > 0 ? (
                                 notifications.map((notification) => {
-                                    const isApproved = notification.type === 'procurement_request_approved' || notification.type === 'request_approved' || notification.type === 'budget_request_approved' || notification.type === 'supplies_approved';
-                                    const isRejected = notification.type === 'procurement_request_rejected' || notification.type === 'request_rejected' || notification.type === 'budget_request_rejected' || notification.type === 'supplies_rejected';
-                                    const isLiquidation = notification.type === 'budget_liquidation_submitted';
-                                    const isSuppliesRequest = notification.type === 'supplies_request';
-                                    const hasDocument = notification.related_request_id && (isApproved || isRejected || notification.type === 'request_completed' || isLiquidation || isSuppliesRequest);
+                                    const isApproved = notification.type === 'procurement_request_approved' || notification.type === 'request_approved';
+                                    const isRejected = notification.type === 'procurement_request_rejected' || notification.type === 'request_rejected';
+                                    const hasDocument = notification.related_request_id && (isApproved || isRejected || notification.type === 'request_completed');
                                     
                                     return (
                                         <div 
@@ -454,14 +410,6 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                                                         <span className="text-red-600">
                                                             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                                                                 <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
-                                                            </svg>
-                                                        </span>
-                                                    )}
-                                                    {(isLiquidation || isSuppliesRequest) && (
-                                                        <span className="text-blue-600">
-                                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                                                                <path d="M9 2a1 1 0 000 2h2a1 1 0 100-2H9z" />
-                                                                <path fillRule="evenodd" d="M4 5a2 2 0 012-2 1 1 0 000-2H3a1 1 0 00-1 1v12a1 1 0 001 1h12a1 1 0 001-1V4a1 1 0 00-1-1h-2a1 1 0 000 2 2 2 0 012 2v8a2 2 0 01-2 2H6a2 2 0 01-2-2V5z" clipRule="evenodd" />
                                                             </svg>
                                                         </span>
                                                     )}
