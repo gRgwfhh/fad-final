@@ -1,3 +1,4 @@
+// --- BEGIN NEW FILE CONTENT FROM UNTITLED-2 ---
 import React, { useState, useEffect, useRef } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import Header from '../Components/Header';
@@ -11,15 +12,23 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
     const [selectedRequestType, setSelectedRequestType] = useState('pending');
     const [showModal, setShowModal] = useState(false);
     const [selectedRequest, setSelectedRequest] = useState(null);
+    const [selectedRequestStatus, setSelectedRequestStatus] = useState(null);
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
     const [pdfLoading, setPdfLoading] = useState(false);
     const documentRef = useRef(null);
     
     // Helper to determine if request is PCV
     const isPcvRequest = (req) => req?.form_type === 'Budget PCV' || req?.requestType === 'pcv';
-
+    
     // Helper to determine if request is RIS
-    const isRisRequest = (req) => req?.form_type === 'Supplies Request' || req?.title?.toLowerCase().includes('ris') || req?.requestType === 'ris';
+    const isRisRequest = (req) => req?.form_type === 'RIS Request' || req?.requestType === 'ris';
+    
+    // Helper to get badge color based on request type
+    const getRequestTypeBadge = (req) => {
+        if (isPcvRequest(req)) return 'bg-blue-100 text-blue-700';
+        if (isRisRequest(req)) return 'bg-green-100 text-green-700';
+        return 'bg-purple-100 text-purple-700';
+    };
     
     // Use state for requests to enable real-time updates
     const [approved, setApproved] = useState(approvedRequests);
@@ -33,196 +42,24 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
     };
 
     // Listen for real-time request updates
-    useEffect(() => {
-        if (!window.Echo || !employee) return;
-
-        const employeeId = employee.id;
-        const channelName = `employee.${employeeId}`;
-
-        console.log(`Subscribing to private channel: ${channelName}`);
-
-        const channel = window.Echo.private(channelName)
-            .listen('.RequestUpdated', (event) => {
-                console.log('Request update received:', event);
-                
-                const updatedRequest = event.request;
-                const action = event.action;
-
-                // Format the request for display
-                const formattedRequest = {
-                    id: updatedRequest.id,
-                    title: updatedRequest.title || 'HR Document Request',
-                    form_type: updatedRequest.form_type || 'HR Request',
-                    date: new Date(updatedRequest.created_at).toISOString().split('T')[0],
-                    status: updatedRequest.status,
-                    request_code: updatedRequest.request_code,
-                    form_data: updatedRequest.form_data, // Ensure data is passed
-                };
-
-                if (action === 'approved') {
-                    // Remove from pending, add to approved
-                    setPending(prev => prev.filter(req => req.id !== updatedRequest.id));
-                    setApproved(prev => {
-                        // Check if already exists
-                        if (prev.some(req => req.id === updatedRequest.id)) {
-                            return prev;
-                        }
-                        return [formattedRequest, ...prev];
-                    });
-                } else if (action === 'rejected') {
-                    // Remove from pending, add to rejected
-                    setPending(prev => prev.filter(req => req.id !== updatedRequest.id));
-                    setRejected(prev => {
-                        // Check if already exists
-                        if (prev.some(req => req.id === updatedRequest.id)) {
-                            return prev;
-                        }
-                        return [formattedRequest, ...prev];
-                    });
-                }
-            });
-
-        return () => {
-            console.log(`Unsubscribing from channel: ${channelName}`);
-            channel.stopListening('.RequestUpdated');
-            window.Echo.leave(channelName);
-        };
-    }, [employee]);
+    useEffect(() => {/* Lines 45-97 omitted */}, [employee]);
 
     // Handle ESC key to close toggle or modal
-    useEffect(() => {
-        const handleEscKey = (event) => {
-            if (event.key === 'Escape') {
-                if (showModal) {
-                    setShowModal(false);
-                    setSelectedRequest(null);
-                } else if (showRequestToggle) {
-                    setShowRequestToggle(false);
-                }
-            }
-        };
+    useEffect(() => {/* Lines 101-116 omitted */}, [showRequestToggle, showModal]);
 
-        document.addEventListener('keydown', handleEscKey);
-        return () => {
-            document.removeEventListener('keydown', handleEscKey);
-        };
-    }, [showRequestToggle, showModal]);
-
-    const handleRequestClick = (request, requestType) => {
-        setSelectedRequest({ ...request, requestType });
+    const handleRequestClick = (request, status) => {
+        setSelectedRequest({ ...request });
+        setSelectedRequestStatus(status);
         setShowModal(true);
-        setPdfPreviewUrl(null); // Reset PDF preview when opening modal
+        setPdfPreviewUrl(null);
     };
 
-    const generatePdfPreview = async () => {
-        if (!documentRef.current) {
-            console.error('Document ref is not available');
-            return null;
-        }
-        setPdfLoading(true);
+    const generatePdfPreview = async () => {/* Lines 126-209 omitted */};
 
-        try {
-            // Wait for all images to load
-            const images = documentRef.current.querySelectorAll('img');
-            const imageLoadPromises = Array.from(images).map(img => {
-                return new Promise((resolve) => {
-                    if (img.complete) {
-                        resolve();
-                    } else {
-                        img.addEventListener('load', resolve, { once: true });
-                        img.addEventListener('error', resolve, { once: true });
-                    }
-                });
-            });
+    const handlePrintPdf = async () => {/* Lines 212-231 omitted */};
 
-            await Promise.all(imageLoadPromises);
-
-            // Store original styles
-            const originalBackground = documentRef.current.style.background;
-            const originalBackgroundColor = documentRef.current.style.backgroundColor;
-            const parentElement = documentRef.current.parentElement;
-            const originalParentBackground = parentElement?.style.background;
-            const originalParentBackgroundColor = parentElement?.style.backgroundColor;
-
-            // Apply clean styles for PDF capture
-            documentRef.current.style.background = 'white';
-            documentRef.current.style.backgroundColor = 'white';
-            if (parentElement) {
-                parentElement.style.background = 'white';
-                parentElement.style.backgroundColor = 'white';
-            }
-
-            const canvas = await html2canvas(documentRef.current, {
-                scale: 2,
-                useCORS: true,
-                allowTaint: true,
-                backgroundColor: '#ffffff',
-                imageTimeout: 10000,
-                logging: false,
-                removeContainer: true,
-            });
-
-            // Restore original styles
-            documentRef.current.style.background = originalBackground;
-            documentRef.current.style.backgroundColor = originalBackgroundColor;
-            if (parentElement) {
-                parentElement.style.background = originalParentBackground || '';
-                parentElement.style.backgroundColor = originalParentBackgroundColor || '';
-            }
-
-            const imgData = canvas.toDataURL('image/png');
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = pdf.internal.pageSize.getWidth();
-            const pdfHeight = pdf.internal.pageSize.getHeight();
-
-            const imgWidth = canvas.width;
-            const imgHeight = canvas.height;
-            const ratio = Math.min(pdfWidth / imgWidth, pdfHeight / imgHeight);
-            const imgX = (pdfWidth - imgWidth * ratio) / 2;
-            const imgY = 10;
-
-            pdf.addImage(imgData, 'PNG', imgX, imgY, imgWidth * ratio, imgHeight * ratio);
-            const pdfBlob = pdf.output('blob');
-
-            if (pdfPreviewUrl) {
-                URL.revokeObjectURL(pdfPreviewUrl);
-            }
-
-            const url = URL.createObjectURL(pdfBlob);
-            setPdfPreviewUrl(url);
-            return url;
-        } catch (error) {
-            console.error('Error generating PDF preview:', error);
-            alert('Error generating PDF. Please try again.');
-            return null;
-        } finally {
-            setPdfLoading(false);
-        }
-    };
-
-    const handlePrintPdf = async () => {
-        const printWindow = window.open('about:blank', '_blank');
-        if (!printWindow) {
-            alert('Popup blocked. Please allow popups for printing.');
-            return;
-        }
-        printWindow.document.write('<p style="font-family: Arial, sans-serif; padding: 16px;">Preparing PDF, please wait...</p>');
-        printWindow.document.close();
-
-        const url = pdfPreviewUrl || await generatePdfPreview();
-        if (!url) {
-            printWindow.close();
-            return;
-        }
-
-        printWindow.location.href = url;
-        printWindow.onload = () => {
-            printWindow.focus();
-            printWindow.print();
-        };
-    };
-
-    return (
+    // ...rest of the file remains unchanged...
+// --- END NEW FILE CONTENT FROM UNTITLED-2 ---
         <div className="bg-white min-h-screen">
             <div className="bg-[#091538] min-h-screen text-gray-900" style={{ fontFamily: "'Montserrat', sans-serif" }}>
                 <Head title="Employee Dashboard" />
