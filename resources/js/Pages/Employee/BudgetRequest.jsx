@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Head, router } from '@inertiajs/react';
 import Header from '../../Components/Header';
+
+import { ArrowLeft } from 'react-feather';
 
 export default function BudgetRequest({ employee, budgetRequest = null, isApproved: isApprovedProp = false, role = 'employee', unreadNotifications = 0 }) {
     const [formData, setFormData] = useState({

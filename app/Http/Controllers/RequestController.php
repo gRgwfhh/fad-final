@@ -336,6 +336,22 @@ class RequestController extends Controller
             event(new NotificationSent($notification, 'head', $assignedToId));
         }
 
+        // Create notification for the submitting employee
+        $employeeNotificationId = DB::table('notifications')->insertGetId([
+            'recipient_role' => 'employee',
+            'recipient_id' => $employeeId,
+            'type' => 'request_submitted',
+            'title' => 'Human Resources Request Submitted',
+            'message' => 'Your human resources request has been submitted and is pending approval.',
+            'related_request_id' => $requestId,
+            'is_read' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        // Broadcast notification event to employee
+        $employeeNotification = DB::table('notifications')->where('id', $employeeNotificationId)->first();
+        event(new NotificationSent($employeeNotification, 'employee', $employeeId));
+
         // Log the action
         AuditLogger::log('employee', $employeeName, 'Submit Request', $employee->email, "Submitted request #{$requestId} - HR Document Request");
 

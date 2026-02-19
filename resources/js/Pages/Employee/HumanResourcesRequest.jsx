@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Head, useForm, router } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
+import { Head, useForm } from '@inertiajs/react';
 import Header from '../../Components/Header';
 import * as XLSX from 'xlsx';
 import { Document, Packer, Paragraph, HeadingLevel } from 'docx';
@@ -10,14 +10,26 @@ import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
+
+
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/legacy/build/pdf.worker.min.js`;
 
-export default function HumanResourcesRequest({ employee, unreadNotifications = 0, role = 'employee' }) {
+export default function HumanResourcesRequest({ employee, unreadNotifications = 0 }) {
     const fileInputRef = useRef(null);
     const formRef = useRef(null);
-    const [showDocumentModal, setShowDocumentModal] = useState(false);
-    const [offices, setOffices] = useState([]);
+    const [showPdfPreview, setShowPdfPreview] = useState(false);
+    const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
+    const [eSignatureFile, setESignatureFile] = useState(null);
+    const [eSignaturePreview, setESignaturePreview] = useState(employee?.e_signature || null);
+    const [signaturePosition, setSignaturePosition] = useState({ x: 0, y: 0 });
+    const [signatureSize, setSignatureSize] = useState({ width: 100, height: 50 });
+    const [isDraggingSignature, setIsDraggingSignature] = useState(false);
+    const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+    const [isResizing, setIsResizing] = useState(false);
+    const signatureContainerRef = useRef(null);
     const [successMessage, setSuccessMessage] = useState('');
+    const [exportFormat, setExportFormat] = useState('word');
+    const [importFormat, setImportFormat] = useState('word');
     const [formData, setFormData] = useState({
         date: new Date().toISOString().split('T')[0],
         documents: {
@@ -35,133 +47,87 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             othersSpecify: '',
         },
         office: '',
-        contactNo: '',
-        firstName: '',
-        middleName: '',
-        familyName: '',
-        dateOfBirth: '',
-        placeOfBirth: '',
-        emailAddress: '',
+        signatureName: `${employee?.first_name || ''} ${employee?.middle_name || ''} ${employee?.last_name || ''}`.trim(),
+        contactNo: employee?.contact || '',
+        firstName: employee?.first_name || '',
+        middleName: employee?.middle_name || '',
+        familyName: employee?.last_name || '',
+        dateOfBirth: employee?.dob || '',
+        placeOfBirth: employee?.place_of_birth || '',
+        emailAddress: employee?.email || '',
     });
 
+    const { data, setData, post, processing } = useForm(formData);
 
-    // Show the document modal for approved requests (simulate for demo)
-    useEffect(() => {
-        if (window.location.hash === '#approved') {
-            setShowDocumentModal(true);
-        }
-    }, []);
+    const buildTextLines = () => ([
+        'DOCUMENT REQUEST FORM',
+        '',
+        `Date: ${formData.date}`,
+        '',
+        'REQUESTED DOCUMENTS:',
+        `${formData.documents.serviceRecord ? '☑' : '☐'} Service Record`,
+        `${formData.documents.certificateOfEmployment ? '☑' : '☐'} Certificate of Employment`,
+        `${formData.documents.certificateOfLeaveWithoutPay ? '☑' : '☐'} Certificate of Leave without Pay`,
+        `${formData.documents.certificateOfLeaveCredits ? '☑' : '☐'} Certificate of Leave Credits`,
+        `${formData.documents.clearanceCertificate ? '☑' : '☐'} Clearance Certificate`,
+        `${formData.documents.othersSpecify ? '☑ Others: ' + formData.documents.othersSpecify : '☐ Others:'}`,
+        '',
+        `Purpose: ${formData.purpose}`,
+        '',
+        'ADDITIONAL INFORMATION:',
+        `${formData.additionalInfo.salaryCost ? '☑' : '☐'} Salary/Cost of Service`,
+        `${formData.additionalInfo.serviceGaps ? '☑' : '☐'} Service/Contract Gaps`,
+        `${formData.additionalInfo.othersSpecify ? '☑ Others: ' + formData.additionalInfo.othersSpecify : '☐ Others:'}`,
+        '',
+        `Office: ${formData.office}`,
+        `Contact No: ${formData.contactNo}`,
+        '',
+        'PERSONAL INFORMATION:',
+        `First Name: ${formData.firstName}`,
+        `Middle Name: ${formData.middleName}`,
+        `Family Name: ${formData.familyName}`,
+        `Date of Birth: ${formData.dateOfBirth}`,
+        `Place of Birth: ${formData.placeOfBirth}`,
+        `Email Address: ${formData.emailAddress}`,
+        '',
+        `Signature Name: ${formData.signatureName}`,
+    ]);
 
-    return (
-        <div className="bg-white min-h-screen">
-            <div className="bg-[#091538] min-h-screen text-gray-900" style={{ fontFamily: "'Montserrat', sans-serif" }}>
-                <Head title="Human Resources Request" />
-                <Header
-                    user={employee}
-                    role={role}
-                    accountLabel={role === 'head' ? 'Head Account' : 'Employee Account'}
-                    unreadNotifications={unreadNotifications}
-                />
+    const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-                        {/* Success Toast Notification */}
-                        {successMessage && (
-                            <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
-                                {successMessage}
-                            </div>
-                        )}
+    const parseFormDataFromText = (text) => {
+        const normalized = text.replace(/\r/g, '');
+        const findValue = (label) => {
+            const match = normalized.match(new RegExp(`${escapeRegExp(label)}:\\s*([^\n]+)`, 'i'));
+            return match ? match[1].trim() : '';
+        };
+        const isChecked = (label) => {
+            const safe = escapeRegExp(label);
+            return new RegExp(`(☑|\\[x\\])\\s*${safe}`, 'i').test(normalized);
+        };
+        const othersMatches = [...normalized.matchAll(/Others:\s*([^\n]*)/gi)];
+        const docOthers = othersMatches[0]?.[1]?.trim() || '';
+        const addOthers = othersMatches[1]?.[1]?.trim() || '';
 
-                        {/* Approved HR Request Document Modal */}
-                        {showDocumentModal && (
-                            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black bg-opacity-75 p-4">
-                                <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[95vh] flex flex-col">
-                                    <div className="flex justify-between items-center p-6 border-b">
-                                        <h3 className="text-xl font-black text-[#091538]">REQUEST DETAILS</h3>
-                                        <button
-                                            onClick={() => setShowDocumentModal(false)}
-                                            className="text-gray-500 hover:text-gray-700 text-2xl font-bold"
-                                        >
-                                            ×
-                                        </button>
-                                    </div>
-                                    <div className="flex-1 overflow-auto p-6 bg-gray-50 flex justify-center items-center">
-                                        <div style={{ background: 'white', width: '595px', minHeight: '842px', boxShadow: '0 0 8px #ccc', padding: '32px', position: 'relative', fontFamily: 'Arial, sans-serif', fontSize: '13px' }}>
-                                            {/* Header Logos and Title */}
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                                                <img src="/images/logo1.png" alt="Logo1" style={{ height: 48 }} />
-                                                <img src="/images/logo2.png" alt="Logo2" style={{ height: 48 }} />
-                                            </div>
-                                            <div style={{ textAlign: 'right', fontSize: 12, marginBottom: 8 }}>
-                                                <span style={{ fontWeight: 'bold' }}>DMW-HRMO-PERSONNEL-A-ROST-25-01-000</span><br />
-                                                <span>Date: {formData.date}</span>
-                                            </div>
-                                            <div style={{ textAlign: 'center', fontWeight: 'bold', fontSize: 16, marginBottom: 8 }}>DOCUMENT REQUEST FORM</div>
-                                            <div style={{ marginBottom: 8 }}>
-                                                <div>Human Resource Management Office<br />Finance and Administrative Division<br />Department of Migrant Workers<br />Regional Office 10</div>
-                                            </div>
-                                            <div style={{ marginBottom: 8 }}>
-                                                <div>May I request for issuance of:</div>
-                                                <div style={{ marginLeft: 16 }}>
-                                                    <div><input type="checkbox" checked={formData.documents.serviceRecord} readOnly /> Service Record</div>
-                                                    <div><input type="checkbox" checked={formData.documents.certificateOfEmployment} readOnly /> Certificate of Employment</div>
-                                                    <div><input type="checkbox" checked={formData.documents.certificateOfLeaveWithoutPay} readOnly /> Certificate of Leave without Pay</div>
-                                                    <div><input type="checkbox" checked={formData.documents.certificateOfLeaveCredits} readOnly /> Certificate of Leave Credits</div>
-                                                    <div><input type="checkbox" checked={formData.documents.clearanceCertificate} readOnly /> Duly Accomplished Office Clearance Certificate Form</div>
-                                                    <div><input type="checkbox" checked={!!formData.documents.othersSpecify} readOnly /> Others (please specify): {formData.documents.othersSpecify}</div>
-                                                </div>
-                                            </div>
-                                            <div style={{ marginBottom: 8 }}>
-                                                <div>Purpose: <span style={{ borderBottom: '1px solid #000', minWidth: 200, display: 'inline-block' }}>{formData.purpose}</span></div>
-                                            </div>
-                                            <div style={{ marginBottom: 8 }}>
-                                                <div>Additional information (if requested):</div>
-                                                <div style={{ marginLeft: 16 }}>
-                                                    <div><input type="checkbox" checked={formData.additionalInfo.salaryCost} readOnly /> Salary/Cost of Service</div>
-                                                    <div><input type="checkbox" checked={formData.additionalInfo.serviceGaps} readOnly /> Service/Contract Gaps (if any)</div>
-                                                    <div><input type="checkbox" checked={!!formData.additionalInfo.othersSpecify} readOnly /> Others (please specify): {formData.additionalInfo.othersSpecify}</div>
-                                                </div>
-                                            </div>
-                                            <div style={{ marginBottom: 8 }}>
-                                                <div>Contact no.: <span style={{ borderBottom: '1px solid #000', minWidth: 120, display: 'inline-block' }}>{formData.contactNo}</span></div>
-                                            </div>
-                                            <div style={{ margin: '24px 0 8px 0', textAlign: 'right' }}>
-                                                <div style={{ minWidth: 200, borderBottom: '1px solid #000', display: 'inline-block', marginBottom: 2 }}>&nbsp;</div><br />
-                                                <span style={{ fontSize: 12 }}>Signature over Printed Name</span>
-                                            </div>
-                                            <div style={{ margin: '32px 0 8px 0', fontWeight: 'bold', textAlign: 'center', fontSize: 13 }}>PLEASE FILL-OUT COMPLETELY FOR VALIDATION PURPOSES.</div>
-                                            <div style={{ marginBottom: 8 }}>
-                                                <div>NAME: <span style={{ borderBottom: '1px solid #000', minWidth: 120, display: 'inline-block' }}>{formData.firstName}</span> <span style={{ borderBottom: '1px solid #000', minWidth: 120, display: 'inline-block' }}>{formData.middleName}</span> <span style={{ borderBottom: '1px solid #000', minWidth: 120, display: 'inline-block' }}>{formData.familyName}</span></div>
-                                                <div style={{ fontSize: 11, marginLeft: 60 }}>(FIRST NAME) <span style={{ marginLeft: 60 }}>(MIDDLE NAME)</span> <span style={{ marginLeft: 60 }}>(FAMILY NAME)</span></div>
-                                            </div>
-                                            <div style={{ marginBottom: 8 }}>
-                                                <div>DATE OF BIRTH: <span style={{ borderBottom: '1px solid #000', minWidth: 100, display: 'inline-block' }}>{formData.dateOfBirth}</span> PLACE OF BIRTH: <span style={{ borderBottom: '1px solid #000', minWidth: 100, display: 'inline-block' }}>{formData.placeOfBirth}</span></div>
-                                            </div>
-                                            <div style={{ marginBottom: 8 }}>
-                                                <div>EMAIL ADDRESS: <span style={{ borderBottom: '1px solid #000', minWidth: 200, display: 'inline-block' }}>{formData.emailAddress}</span></div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* ...existing code for the rest of the page (form, etc.)... */}
-
-                        <main className="w-full px-10 py-12">
-                            <form onSubmit={handleSubmit}>
-                                <div ref={formRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-8">
-                                    <button type="button" onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
-                                        <ArrowLeft className="w-4 h-4" />
-                                        <span>Back to Dashboard</span>
-                                    </button>
-                                    {/* ...existing code for the form fields... */}
-                                </div>
-                            </form>
-                        </main>
-                    </div>
-                </div>
-            );
-        // End of main component return
-    // Remove stray code after return
+        return {
+            date: findValue('Date'),
+            documents: {
+                serviceRecord: isChecked('Service Record'),
+                certificateOfEmployment: isChecked('Certificate of Employment'),
+                certificateOfLeaveWithoutPay: isChecked('Certificate of Leave without Pay'),
+                certificateOfLeaveCredits: isChecked('Certificate of Leave Credits'),
+                clearanceCertificate: isChecked('Clearance Certificate'),
+                othersSpecify: docOthers,
+            },
+            purpose: findValue('Purpose'),
+            additionalInfo: {
+                salaryCost: isChecked('Salary/Cost of Service'),
+                serviceGaps: isChecked('Service/Contract Gaps'),
+                othersSpecify: addOthers,
+            },
+            office: findValue('Office'),
+        };
+    };
 
     const applyImportedText = (text) => {
         const imported = parseFormDataFromText(text || '');
@@ -196,6 +162,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                 'Service Gaps': formData.additionalInfo.serviceGaps ? 'Yes' : 'No',
                 'Other Additional Info': formData.additionalInfo.othersSpecify,
                 'Office': formData.office,
+                'Signature Name': formData.signatureName,
                 'Contact No': formData.contactNo,
                 'First Name': formData.firstName,
                 'Middle Name': formData.middleName,
@@ -302,169 +269,26 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             : '.docx,.doc';
 
     const handleGeneratePdfPreview = async () => {
+        const element = formRef.current;
+        if (!element) return;
+
+        const canvas = await html2canvas(element, {
+            scale: 2,
+            useCORS: true,
+            logging: false,
+        });
+
+        const imgData = canvas.toDataURL('image/png');
         const pdf = new jsPDF('p', 'mm', 'a4');
-        const pageWidth = pdf.internal.pageSize.getWidth();
-        const pageHeight = pdf.internal.pageSize.getHeight();
-        const margin = 15;
-        const bottomMargin = 20;
-        let yPos = 20;
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = pdf.internal.pageSize.getHeight();
+        const imgWidth = canvas.width;
+        const imgHeight = canvas.height;
+        const ratio = Math.min(pdfWidth / imgWidth, pdfHeight / imgHeight);
+        const imgX = (pdfWidth - imgWidth * ratio) / 2;
+        const imgY = 10;
 
-        // Helper function to check if we need a new page
-        const checkPageBreak = (requiredSpace = 10) => {
-            if (yPos + requiredSpace > pageHeight - bottomMargin) {
-                pdf.addPage();
-                yPos = 20;
-            }
-        };
-
-        // Helper function to draw checkbox
-        const drawCheckbox = (x, y, checked) => {
-            pdf.rect(x, y, 4, 4);
-            if (checked) {
-                pdf.setFont('helvetica', 'bold');
-                pdf.text('✓', x + 0.5, y + 3);
-                pdf.setFont('helvetica', 'normal');
-            }
-        };
-
-        // Title Section
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(11);
-        pdf.text('DMW-HRMO-PERSONNEL-A-ROGT-25-01-00b', pageWidth / 2, yPos, { align: 'center' });
-        yPos += 7;
-
-        pdf.setFontSize(14);
-        pdf.text('DOCUMENT REQUEST FORM', pageWidth / 2, yPos, { align: 'center' });
-        yPos += 10;
-
-        // Date
-        pdf.setFontSize(9);
-        pdf.setFont('helvetica', 'normal');
-        const currentDate = new Date().toLocaleDateString();
-        pdf.text(`Date: ${currentDate}`, pageWidth - margin - 30, yPos);
-        yPos += 8;
-
-        // Office Information
-        pdf.setFontSize(9);
-        pdf.text('Human Resource Management Office', margin, yPos);
-        yPos += 4;
-        pdf.text('Finance and Administrative Division', margin, yPos);
-        yPos += 4;
-        pdf.text('Atty. Hans Leo J. Cacdac', margin, yPos);
-        yPos += 4;
-        pdf.text('Regional Office 10', margin, yPos);
-        yPos += 8;
-
-        // Document Request Section
-        pdf.setFont('helvetica', 'normal');
-        pdf.text('May I request for issuance of:', margin, yPos);
-        yPos += 6;
-
-        const documents = [
-            { label: 'Service Record', checked: formData.documents.serviceRecord },
-            { label: 'Certificate of Employment', checked: formData.documents.certificateOfEmployment },
-            { label: 'Certificate of Leave without Pay', checked: formData.documents.certificateOfLeaveWithoutPay },
-            { label: 'Certificate of Leave Credits', checked: formData.documents.certificateOfLeaveCredits },
-            { label: 'Duly Accomplished Office Clearance Certificate Form', checked: formData.documents.clearanceCertificate }
-        ];
-
-        documents.forEach(doc => {
-            drawCheckbox(margin + 2, yPos - 3, doc.checked);
-            pdf.text(doc.label, margin + 8, yPos);
-            yPos += 5;
-        });
-
-        if (formData.documents.othersSpecify) {
-            pdf.text(`Others (please specify): ${formData.documents.othersSpecify}`, margin + 2, yPos);
-            yPos += 6;
-        } else {
-            yPos += 6;
-        }
-
-        // Purpose Section
-        checkPageBreak(30);
-        pdf.text('Purpose:', margin, yPos);
-        yPos += 5;
-        
-        const purposeLines = pdf.splitTextToSize(formData.purpose || '', pageWidth - 2 * margin);
-        purposeLines.forEach(line => {
-            pdf.text(line, margin + 2, yPos);
-            yPos += 5;
-        });
-        yPos += 3;
-
-        // Additional Information Section
-        checkPageBreak(25);
-        pdf.text('Additional Information (if requested):', margin, yPos);
-        yPos += 6;
-
-        const additionalInfo = [
-            { label: 'Salary/Cost of Service', checked: formData.additionalInfo.salaryCost },
-            { label: 'Service/Contract Gaps (if any)', checked: formData.additionalInfo.serviceGaps }
-        ];
-
-        additionalInfo.forEach(info => {
-            drawCheckbox(margin + 2, yPos - 3, info.checked);
-            pdf.text(info.label, margin + 8, yPos);
-            yPos += 5;
-        });
-
-        if (formData.additionalInfo.othersSpecify) {
-            pdf.text(`Others (please specify): ${formData.additionalInfo.othersSpecify}`, margin + 2, yPos);
-            yPos += 6;
-        } else {
-            yPos += 6;
-        }
-
-        // Contact Information
-        checkPageBreak(20);
-        pdf.text(`Contact no: ${formData.contactNo || '____________'}`, margin, yPos);
-        yPos += 10;
-
-        // Separator line
-        pdf.setLineWidth(0.5);
-        pdf.line(margin, yPos, pageWidth - margin, yPos);
-        yPos += 8;
-
-        // Validation Section
-        checkPageBreak(50);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text('PLEASE FILL-OUT COMPLETELY FOR VALIDATION PURPOSES.', pageWidth / 2, yPos, { align: 'center' });
-        yPos += 8;
-
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(9);
-        
-        // Name fields with Office on the same line
-        const nameLineY = yPos;
-        pdf.text('NAME:', margin, nameLineY);
-        pdf.text(`Office: ${formData.office || '________________________'}`, pageWidth - margin - 60, nameLineY);
-        yPos += 5;
-        
-        const nameY = yPos;
-        pdf.text(`${formData.firstName || '________________'}`, margin + 5, nameY);
-        pdf.text('(FIRST NAME)', margin + 10, nameY + 4);
-        
-        pdf.text(`${formData.middleName || '________________'}`, margin + 60, nameY);
-        pdf.text('(MIDDLENAME)', margin + 65, nameY + 4);
-        
-        pdf.text(`${formData.familyName || '________________'}`, margin + 115, nameY);
-        pdf.text('(FATHER\'S NAME)', margin + 120, nameY + 4);
-        
-        yPos += 12;
-
-        // Date and Place of Birth
-        pdf.text('DATE OF BIRTH:', margin, yPos);
-        pdf.text(`${formData.dateOfBirth || '____________'}`, margin + 35, yPos);
-        
-        pdf.text('PLACE OF BIRTH:', margin + 80, yPos);
-        pdf.text(`${formData.placeOfBirth || '____________'}`, margin + 115, yPos);
-        yPos += 8;
-
-        // Email Address
-        pdf.text('EMAIL ADDRESS:', margin, yPos);
-        pdf.text(`${formData.emailAddress || '________________________'}`, margin + 35, yPos);
-
+        pdf.addImage(imgData, 'PNG', imgX, imgY, imgWidth * ratio, imgHeight * ratio);
         const pdfBlob = pdf.output('blob');
         const url = URL.createObjectURL(pdfBlob);
         setPdfPreviewUrl(url);
@@ -504,29 +328,19 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         return () => document.removeEventListener('keydown', handleEscKey);
     }, [showPdfPreview]);
 
-    const handleESignatureUpload = (e) => {};
-
-    // Auto-hide success message after 3 seconds
-    useEffect(() => {
-        if (successMessage) {
-            const timer = setTimeout(() => setSuccessMessage(''), 3000);
-            return () => clearTimeout(timer);
+    const handleESignatureUpload = (e) => {
+        const file = e.target.files[0];
+        if (file) {
+            setESignatureFile(file);
+            const reader = new FileReader();
+            reader.onloadend = () => {
+                setESignaturePreview(reader.result);
+                setSignaturePosition({ x: 0, y: 0 });
+                setSignatureSize({ width: 100, height: 50 });
+            };
+            reader.readAsDataURL(file);
         }
-    }, [successMessage]);
-
-    // Fetch offices from API
-    useEffect(() => {
-        const fetchOffices = async () => {
-            try {
-                const response = await fetch('/api/offices');
-                const data = await response.json();
-                setOffices(data);
-            } catch (error) {
-                console.error('Error fetching offices:', error);
-            }
-        };
-        fetchOffices();
-    }, []);
+    };
 
     // Signature drag handlers
     const handleSignatureMouseDown = (e) => {
@@ -647,7 +461,25 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             return;
         }
         
-        // First submit the form using fetch to avoid Inertia issues
+        // First upload e-signature if a new one was selected
+        if (eSignatureFile) {
+            const signatureFormData = new FormData();
+            signatureFormData.append('e_signature', eSignatureFile);
+            
+            try {
+                await fetch('/employee/upload-signature', {
+                    method: 'POST',
+                    body: signatureFormData,
+                    headers: {
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    },
+                });
+            } catch (error) {
+                console.error('Error uploading signature:', error);
+            }
+        }
+        
+        // Then submit the form using fetch to avoid Inertia issues
         try {
             const response = await fetch('/request/submit', {
                 method: 'POST',
@@ -666,7 +498,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             const data = await response.json();
             
             if (data.success) {
-                setSuccessMessage('Request submitted successfully!');
+                setSuccessMessage('Request submitted successfully! The HR head will review your request.');
                 setTimeout(() => {
                     window.location.href = '/employee_dashboard';
                 }, 2000);
@@ -679,6 +511,22 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         }
     };
 
+    const [offices, setOffices] = useState([]);
+
+    useEffect(() => {
+        // Fetch offices from API
+        const fetchOffices = async () => {
+            try {
+                const response = await fetch('/api/offices');
+                const data = await response.json();
+                setOffices(data.filter((o) => o.is_active !== false));
+            } catch (error) {
+                setOffices([]);
+            }
+        };
+        fetchOffices();
+    }, []);
+
     return (
         <div className="bg-white min-h-screen">
             <div className="bg-[#091538] min-h-screen text-gray-900" style={{ fontFamily: "'Montserrat', sans-serif" }}>
@@ -686,10 +534,12 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
 
                 <Header
                     user={employee}
-                    role={role}
-                    accountLabel={role === 'head' ? 'Head Account' : 'Employee Account'}
+                    role="employee"
+                    accountLabel="Employee Account"
                     unreadNotifications={unreadNotifications}
                 />
+
+                {/* Back Arrow Link - moved inside card, above title */}
 
                 {/* Success Toast Notification */}
                 {successMessage && (
@@ -738,10 +588,18 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                     </div>
                 )}
 
+                {/* Removed large circular back arrow button for consistency */}
+
                 <main className="w-full px-10 py-12">
                     <form onSubmit={handleSubmit}>
                         <div ref={formRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-8">
-                            <button type="button" onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                            {/* Back Arrow Link - inside card, above title */}
+                            <button
+                                type="button"
+                                onClick={() => window.history.back()}
+                                className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors font-medium bg-transparent"
+                                aria-label="Back to Dashboard"
+                            >
                                 <ArrowLeft className="w-4 h-4" />
                                 <span>Back to Dashboard</span>
                             </button>
@@ -859,9 +717,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                                     >
                                         <option value="">-- Select an Office --</option>
                                         {offices.map((office) => (
-                                            <option key={office.id} value={office.name}>
-                                                {office.name}
-                                            </option>
+                                            <option key={office.id} value={office.name}>{office.name}</option>
                                         ))}
                                     </select>
                                 </div>
@@ -876,8 +732,9 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                                 </div>
                             </div>
 
-                            <div className="grid md:grid-cols-1 gap-6">
-                                <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200">
+                            <div className="grid md:grid-cols-2 gap-6">
+                                {/* Validation Details Only (Signature section removed) */}
+                                <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200 col-span-2">
                                     <h3 className="text-sm font-bold text-[#091538] mb-3 uppercase">Validation Details</h3>
                                     <div className="grid grid-cols-1 gap-3">
                                         <input
