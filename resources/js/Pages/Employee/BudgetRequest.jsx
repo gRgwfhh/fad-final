@@ -419,7 +419,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                         <fieldset disabled={isFormReadOnly} className={isFormReadOnly ? 'opacity-70' : ''}>
                             {/* PCV Form */}
                             <div ref={documentRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-6">
-                            <button type="button" onClick={() => router.visit(isHead ? '/head/requests' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                            <button type="button" onClick={() => router.visit(isHead ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
                                 <ArrowLeft className="w-4 h-4" />
                                 <span>Back to Dashboard</span>
                             </button>

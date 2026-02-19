@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Head, useForm } from '@inertiajs/react';
+import { Head, useForm, router } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 import * as XLSX from 'xlsx';
@@ -12,15 +12,12 @@ import html2canvas from 'html2canvas';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/legacy/build/pdf.worker.min.js`;
 
-export default function HumanResourcesRequest({ employee, unreadNotifications = 0 }) {
+export default function HumanResourcesRequest({ employee, unreadNotifications = 0, role = 'employee' }) {
     const fileInputRef = useRef(null);
     const formRef = useRef(null);
-    const [showPdfPreview, setShowPdfPreview] = useState(false);
-    const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
+    const [showDocumentModal, setShowDocumentModal] = useState(false);
     const [offices, setOffices] = useState([]);
     const [successMessage, setSuccessMessage] = useState('');
-    const [exportFormat, setExportFormat] = useState('word');
-    const [importFormat, setImportFormat] = useState('word');
     const [formData, setFormData] = useState({
         date: new Date().toISOString().split('T')[0],
         documents: {
@@ -38,84 +35,133 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             othersSpecify: '',
         },
         office: '',
-        contactNo: employee?.contact || '',
-        firstName: employee?.first_name || '',
-        middleName: employee?.middle_name || '',
-        familyName: employee?.last_name || '',
-        dateOfBirth: employee?.dob || '',
-        placeOfBirth: employee?.place_of_birth || '',
-        emailAddress: employee?.email || '',
+        contactNo: '',
+        firstName: '',
+        middleName: '',
+        familyName: '',
+        dateOfBirth: '',
+        placeOfBirth: '',
+        emailAddress: '',
     });
 
-    const { data, setData, post, processing } = useForm(formData);
 
-    const buildTextLines = () => ([
-        'DOCUMENT REQUEST FORM',
-        '',
-        `Date: ${formData.date}`,
-        '',
-        'REQUESTED DOCUMENTS:',
-        `${formData.documents.serviceRecord ? '☑' : '☐'} Service Record`,
-        `${formData.documents.certificateOfEmployment ? '☑' : '☐'} Certificate of Employment`,
-        `${formData.documents.certificateOfLeaveWithoutPay ? '☑' : '☐'} Certificate of Leave without Pay`,
-        `${formData.documents.certificateOfLeaveCredits ? '☑' : '☐'} Certificate of Leave Credits`,
-        `${formData.documents.clearanceCertificate ? '☑' : '☐'} Clearance Certificate`,
-        `${formData.documents.othersSpecify ? '☑ Others: ' + formData.documents.othersSpecify : '☐ Others:'}`,
-        '',
-        `Purpose: ${formData.purpose}`,
-        '',
-        'ADDITIONAL INFORMATION:',
-        `${formData.additionalInfo.salaryCost ? '☑' : '☐'} Salary/Cost of Service`,
-        `${formData.additionalInfo.serviceGaps ? '☑' : '☐'} Service/Contract Gaps`,
-        `${formData.additionalInfo.othersSpecify ? '☑ Others: ' + formData.additionalInfo.othersSpecify : '☐ Others:'}`,
-        '',
-        `Office: ${formData.office}`,
-        `Contact No: ${formData.contactNo}`,
-        '',
-        'PERSONAL INFORMATION:',
-        `First Name: ${formData.firstName}`,
-        `Middle Name: ${formData.middleName}`,
-        `Family Name: ${formData.familyName}`,
-        `Date of Birth: ${formData.dateOfBirth}`,
-        `Place of Birth: ${formData.placeOfBirth}`,
-        `Email Address: ${formData.emailAddress}`,
-    ]);
+    // Show the document modal for approved requests (simulate for demo)
+    useEffect(() => {
+        if (window.location.hash === '#approved') {
+            setShowDocumentModal(true);
+        }
+    }, []);
 
-    const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return (
+        <div className="bg-white min-h-screen">
+            <div className="bg-[#091538] min-h-screen text-gray-900" style={{ fontFamily: "'Montserrat', sans-serif" }}>
+                <Head title="Human Resources Request" />
+                <Header
+                    user={employee}
+                    role={role}
+                    accountLabel={role === 'head' ? 'Head Account' : 'Employee Account'}
+                    unreadNotifications={unreadNotifications}
+                />
 
-    const parseFormDataFromText = (text) => {
-        const normalized = text.replace(/\r/g, '');
-        const findValue = (label) => {
-            const match = normalized.match(new RegExp(`${escapeRegExp(label)}:\\s*([^\n]+)`, 'i'));
-            return match ? match[1].trim() : '';
-        };
-        const isChecked = (label) => {
-            const safe = escapeRegExp(label);
-            return new RegExp(`(☑|\\[x\\])\\s*${safe}`, 'i').test(normalized);
-        };
-        const othersMatches = [...normalized.matchAll(/Others:\s*([^\n]*)/gi)];
-        const docOthers = othersMatches[0]?.[1]?.trim() || '';
-        const addOthers = othersMatches[1]?.[1]?.trim() || '';
+                        {/* Success Toast Notification */}
+                        {successMessage && (
+                            <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
+                                {successMessage}
+                            </div>
+                        )}
 
-        return {
-            date: findValue('Date'),
-            documents: {
-                serviceRecord: isChecked('Service Record'),
-                certificateOfEmployment: isChecked('Certificate of Employment'),
-                certificateOfLeaveWithoutPay: isChecked('Certificate of Leave without Pay'),
-                certificateOfLeaveCredits: isChecked('Certificate of Leave Credits'),
-                clearanceCertificate: isChecked('Clearance Certificate'),
-                othersSpecify: docOthers,
-            },
-            purpose: findValue('Purpose'),
-            additionalInfo: {
-                salaryCost: isChecked('Salary/Cost of Service'),
-                serviceGaps: isChecked('Service/Contract Gaps'),
-                othersSpecify: addOthers,
-            },
-            office: findValue('Office'),
-        };
-    };
+                        {/* Approved HR Request Document Modal */}
+                        {showDocumentModal && (
+                            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black bg-opacity-75 p-4">
+                                <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[95vh] flex flex-col">
+                                    <div className="flex justify-between items-center p-6 border-b">
+                                        <h3 className="text-xl font-black text-[#091538]">REQUEST DETAILS</h3>
+                                        <button
+                                            onClick={() => setShowDocumentModal(false)}
+                                            className="text-gray-500 hover:text-gray-700 text-2xl font-bold"
+                                        >
+                                            ×
+                                        </button>
+                                    </div>
+                                    <div className="flex-1 overflow-auto p-6 bg-gray-50 flex justify-center items-center">
+                                        <div style={{ background: 'white', width: '595px', minHeight: '842px', boxShadow: '0 0 8px #ccc', padding: '32px', position: 'relative', fontFamily: 'Arial, sans-serif', fontSize: '13px' }}>
+                                            {/* Header Logos and Title */}
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                                                <img src="/images/logo1.png" alt="Logo1" style={{ height: 48 }} />
+                                                <img src="/images/logo2.png" alt="Logo2" style={{ height: 48 }} />
+                                            </div>
+                                            <div style={{ textAlign: 'right', fontSize: 12, marginBottom: 8 }}>
+                                                <span style={{ fontWeight: 'bold' }}>DMW-HRMO-PERSONNEL-A-ROST-25-01-000</span><br />
+                                                <span>Date: {formData.date}</span>
+                                            </div>
+                                            <div style={{ textAlign: 'center', fontWeight: 'bold', fontSize: 16, marginBottom: 8 }}>DOCUMENT REQUEST FORM</div>
+                                            <div style={{ marginBottom: 8 }}>
+                                                <div>Human Resource Management Office<br />Finance and Administrative Division<br />Department of Migrant Workers<br />Regional Office 10</div>
+                                            </div>
+                                            <div style={{ marginBottom: 8 }}>
+                                                <div>May I request for issuance of:</div>
+                                                <div style={{ marginLeft: 16 }}>
+                                                    <div><input type="checkbox" checked={formData.documents.serviceRecord} readOnly /> Service Record</div>
+                                                    <div><input type="checkbox" checked={formData.documents.certificateOfEmployment} readOnly /> Certificate of Employment</div>
+                                                    <div><input type="checkbox" checked={formData.documents.certificateOfLeaveWithoutPay} readOnly /> Certificate of Leave without Pay</div>
+                                                    <div><input type="checkbox" checked={formData.documents.certificateOfLeaveCredits} readOnly /> Certificate of Leave Credits</div>
+                                                    <div><input type="checkbox" checked={formData.documents.clearanceCertificate} readOnly /> Duly Accomplished Office Clearance Certificate Form</div>
+                                                    <div><input type="checkbox" checked={!!formData.documents.othersSpecify} readOnly /> Others (please specify): {formData.documents.othersSpecify}</div>
+                                                </div>
+                                            </div>
+                                            <div style={{ marginBottom: 8 }}>
+                                                <div>Purpose: <span style={{ borderBottom: '1px solid #000', minWidth: 200, display: 'inline-block' }}>{formData.purpose}</span></div>
+                                            </div>
+                                            <div style={{ marginBottom: 8 }}>
+                                                <div>Additional information (if requested):</div>
+                                                <div style={{ marginLeft: 16 }}>
+                                                    <div><input type="checkbox" checked={formData.additionalInfo.salaryCost} readOnly /> Salary/Cost of Service</div>
+                                                    <div><input type="checkbox" checked={formData.additionalInfo.serviceGaps} readOnly /> Service/Contract Gaps (if any)</div>
+                                                    <div><input type="checkbox" checked={!!formData.additionalInfo.othersSpecify} readOnly /> Others (please specify): {formData.additionalInfo.othersSpecify}</div>
+                                                </div>
+                                            </div>
+                                            <div style={{ marginBottom: 8 }}>
+                                                <div>Contact no.: <span style={{ borderBottom: '1px solid #000', minWidth: 120, display: 'inline-block' }}>{formData.contactNo}</span></div>
+                                            </div>
+                                            <div style={{ margin: '24px 0 8px 0', textAlign: 'right' }}>
+                                                <div style={{ minWidth: 200, borderBottom: '1px solid #000', display: 'inline-block', marginBottom: 2 }}>&nbsp;</div><br />
+                                                <span style={{ fontSize: 12 }}>Signature over Printed Name</span>
+                                            </div>
+                                            <div style={{ margin: '32px 0 8px 0', fontWeight: 'bold', textAlign: 'center', fontSize: 13 }}>PLEASE FILL-OUT COMPLETELY FOR VALIDATION PURPOSES.</div>
+                                            <div style={{ marginBottom: 8 }}>
+                                                <div>NAME: <span style={{ borderBottom: '1px solid #000', minWidth: 120, display: 'inline-block' }}>{formData.firstName}</span> <span style={{ borderBottom: '1px solid #000', minWidth: 120, display: 'inline-block' }}>{formData.middleName}</span> <span style={{ borderBottom: '1px solid #000', minWidth: 120, display: 'inline-block' }}>{formData.familyName}</span></div>
+                                                <div style={{ fontSize: 11, marginLeft: 60 }}>(FIRST NAME) <span style={{ marginLeft: 60 }}>(MIDDLE NAME)</span> <span style={{ marginLeft: 60 }}>(FAMILY NAME)</span></div>
+                                            </div>
+                                            <div style={{ marginBottom: 8 }}>
+                                                <div>DATE OF BIRTH: <span style={{ borderBottom: '1px solid #000', minWidth: 100, display: 'inline-block' }}>{formData.dateOfBirth}</span> PLACE OF BIRTH: <span style={{ borderBottom: '1px solid #000', minWidth: 100, display: 'inline-block' }}>{formData.placeOfBirth}</span></div>
+                                            </div>
+                                            <div style={{ marginBottom: 8 }}>
+                                                <div>EMAIL ADDRESS: <span style={{ borderBottom: '1px solid #000', minWidth: 200, display: 'inline-block' }}>{formData.emailAddress}</span></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* ...existing code for the rest of the page (form, etc.)... */}
+
+                        <main className="w-full px-10 py-12">
+                            <form onSubmit={handleSubmit}>
+                                <div ref={formRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-8">
+                                    <button type="button" onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                                        <ArrowLeft className="w-4 h-4" />
+                                        <span>Back to Dashboard</span>
+                                    </button>
+                                    {/* ...existing code for the form fields... */}
+                                </div>
+                            </form>
+                        </main>
+                    </div>
+                </div>
+            );
+        // End of main component return
+    // Remove stray code after return
 
     const applyImportedText = (text) => {
         const imported = parseFormDataFromText(text || '');
@@ -556,8 +602,8 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
 
                 <Header
                     user={employee}
-                    role="employee"
-                    accountLabel="Employee Account"
+                    role={role}
+                    accountLabel={role === 'head' ? 'Head Account' : 'Employee Account'}
                     unreadNotifications={unreadNotifications}
                 />
 
@@ -611,7 +657,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                 <main className="w-full px-10 py-12">
                     <form onSubmit={handleSubmit}>
                         <div ref={formRef} className="bg-white rounded-3xl shadow-2xl p-8 space-y-8">
-                            <button type="button" onClick={() => window.history.back()} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                            <button type="button" onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
                                 <ArrowLeft className="w-4 h-4" />
                                 <span>Back to Dashboard</span>
                             </button>

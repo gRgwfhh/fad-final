@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 
@@ -26,7 +26,7 @@ const createEmptyItem = () => ({
     totalCost: '',
 });
 
-export default function ProcurementRequest({ employee, unreadNotifications = 0 }) {
+export default function ProcurementRequest({ employee, unreadNotifications = 0, role = 'employee' }) {
     const [activeForm, setActiveForm] = useState('PR');
     const [unitSearchOpen, setUnitSearchOpen] = useState({});
     const [unitSearchText, setUnitSearchText] = useState({});
@@ -293,14 +293,14 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0 }
 
                 <Header
                     user={employee}
-                    role="employee"
-                    accountLabel="Employee Account"
+                    role={role}
+                    accountLabel={role === 'head' ? 'Head Account' : 'Employee Account'}
                     unreadNotifications={unreadNotifications}
                 />
 
                 <main className="w-full px-8 py-10">
                     <div className="bg-white rounded-3xl shadow-2xl p-8">
-                        <button onClick={() => window.history.back()} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                        <button onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
                             <ArrowLeft className="w-4 h-4" />
                             <span>Back to Dashboard</span>
                         </button>

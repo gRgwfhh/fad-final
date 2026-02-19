@@ -613,6 +613,9 @@ class CustomAuthController extends Controller
                 'requests.form_type',
                 'requests.description',
                 'requests.submitted_at',
+                'requests.status',
+                'requests.request_code',
+                'requests.form_data',
                 'employees.first_name',
                 'employees.last_name',
                 'employees.email',
@@ -627,6 +630,9 @@ class CustomAuthController extends Controller
                     'form_type' => $request->form_type,
                     'description' => $request->description,
                     'date' => date('Y-m-d', strtotime($request->submitted_at)),
+                    'status' => $request->status,
+                    'request_code' => $request->request_code,
+                    'form_data' => $request->form_data ? json_decode($request->form_data, true) : null,
                     'first_name' => $request->first_name,
                     'last_name' => $request->last_name,
                     'email' => $request->email,
@@ -640,6 +646,7 @@ class CustomAuthController extends Controller
             ->where('employee_id', $id)
             ->where('status', 'rejected')
             ->orderBy('submitted_at', 'desc')
+            ->select('id', 'title', 'form_type', 'submitted_at', 'rejection_reason')
             ->get()
             ->map(function ($request) {
                 return [
@@ -647,6 +654,8 @@ class CustomAuthController extends Controller
                     'title' => $request->title,
                     'form_type' => $request->form_type,
                     'date' => date('Y-m-d', strtotime($request->submitted_at)),
+                    'rejection_reason' => $request->rejection_reason ?? 'No reason provided',
+                    'requestType' => 'hr',
                 ];
             });
 
@@ -655,6 +664,7 @@ class CustomAuthController extends Controller
             ->where('employee_id', $id)
             ->where('status', 'pending')
             ->orderBy('submitted_at', 'desc')
+            ->select('id', 'title', 'form_type', 'submitted_at')
             ->get()
             ->map(function ($request) {
                 return [
@@ -662,8 +672,131 @@ class CustomAuthController extends Controller
                     'title' => $request->title,
                     'form_type' => $request->form_type,
                     'date' => date('Y-m-d', strtotime($request->submitted_at)),
+                    'requestType' => 'hr',
                 ];
             });
+
+        // Fetch approved PCV (Budget) requests
+        $approvedPcvRequests = DB::table('budget_requests')
+            ->where('user_id', $id)
+            ->where('status', 'approved')
+            ->orderBy('updated_at', 'desc')
+            ->select('id', 'pcv_no', 'updated_at')
+            ->get()
+            ->map(function ($req) {
+                return [
+                    'id' => $req->id,
+                    'title' => 'Petty Cash Voucher (PCV)',
+                    'form_type' => 'Budget PCV',
+                    'date' => date('Y-m-d', strtotime($req->updated_at)),
+                    'requestType' => 'pcv',
+                ];
+            });
+
+        // Fetch rejected PCV (Budget) requests
+        $rejectedPcvRequests = DB::table('budget_requests')
+            ->where('user_id', $id)
+            ->where('status', 'rejected')
+            ->orderBy('updated_at', 'desc')
+            ->select('id', 'pcv_no', 'updated_at', 'rejection_reason')
+            ->get()
+            ->map(function ($req) {
+                return [
+                    'id' => $req->id,
+                    'title' => 'Petty Cash Voucher (PCV)',
+                    'form_type' => 'Budget PCV',
+                    'date' => date('Y-m-d', strtotime($req->updated_at)),
+                    'rejection_reason' => $req->rejection_reason ?? 'No reason provided',
+                    'requestType' => 'pcv',
+                ];
+            });
+
+        // Fetch pending PCV (Budget) requests
+        $pendingPcvRequests = DB::table('budget_requests')
+            ->where('user_id', $id)
+            ->where('status', 'submitted')
+            ->orderBy('created_at', 'desc')
+            ->select('id', 'pcv_no', 'created_at')
+            ->get()
+            ->map(function ($req) {
+                return [
+                    'id' => $req->id,
+                    'title' => 'Petty Cash Voucher (PCV)',
+                    'form_type' => 'Budget PCV',
+                    'date' => date('Y-m-d', strtotime($req->created_at)),
+                    'requestType' => 'pcv',
+                ];
+            });
+
+        // Fetch approved RIS (Request for Supplies/Issuance) requests
+        // Fetch approved RIS (Request for Supplies/Issuance) requests
+        $approvedRisRequests = DB::table('supplies_requests')
+            ->where('user_id', $id)
+            ->where('status', 'approved')
+            ->orderBy('updated_at', 'desc')
+            ->select('id', 'ris_no', 'entity_name', 'division', 'office', 'fund_cluster', 'responsibility_center_code', 'purpose', 'items', 'requested_by', 'approved_by', 'issued_by', 'received_by', 'updated_at', 'created_at')
+            ->get()
+            ->map(function ($req) {
+                return [
+                    'id' => $req->id,
+                    'ris_no' => $req->ris_no,
+                    'title' => 'Request for Supplies/Issuance (RIS)',
+                    'form_type' => 'RIS Request',
+                    'date' => date('Y-m-d', strtotime($req->updated_at)),
+                    'requestType' => 'ris',
+                    'entity_name' => $req->entity_name,
+                    'division' => $req->division,
+                    'office' => $req->office,
+                    'fund_cluster' => $req->fund_cluster,
+                    'responsibility_center_code' => $req->responsibility_center_code,
+                    'purpose' => $req->purpose,
+                    'items' => $req->items ? json_decode($req->items, true) : [],
+                    'requested_by' => $req->requested_by ? json_decode($req->requested_by, true) : null,
+                    'approved_by' => $req->approved_by ? json_decode($req->approved_by, true) : null,
+                    'issued_by' => $req->issued_by ? json_decode($req->issued_by, true) : null,
+                    'received_by' => $req->received_by ? json_decode($req->received_by, true) : null,
+                ];
+            });
+
+        // Fetch rejected RIS (Request for Supplies/Issuance) requests
+        $rejectedRisRequests = DB::table('supplies_requests')
+            ->where('user_id', $id)
+            ->where('status', 'rejected')
+            ->orderBy('updated_at', 'desc')
+            ->select('id', 'ris_no', 'updated_at', 'rejection_reason')
+            ->get()
+            ->map(function ($req) {
+                return [
+                    'id' => $req->id,
+                    'title' => 'Request for Supplies/Issuance (RIS)',
+                    'form_type' => 'RIS Request',
+                    'date' => date('Y-m-d', strtotime($req->updated_at)),
+                    'rejection_reason' => $req->rejection_reason ?? 'No reason provided',
+                    'requestType' => 'ris',
+                ];
+            });
+
+        // Fetch pending RIS (Request for Supplies/Issuance) requests
+        $pendingRisRequests = DB::table('supplies_requests')
+            ->where('user_id', $id)
+            ->where('status', 'submitted')
+            ->orderBy('created_at', 'desc')
+            ->select('id', 'ris_no', 'created_at')
+            ->get()
+            ->map(function ($req) {
+                return [
+                    'id' => $req->id,
+                    'title' => 'Request for Supplies/Issuance (RIS)',
+                    'form_type' => 'RIS Request',
+                    'date' => date('Y-m-d', strtotime($req->created_at)),
+                    'requestType' => 'ris',
+                ];
+            });
+
+        // Merge RIS, PCV requests with HR requests and sort by date
+        $approvedRequests = collect($approvedRequests)->concat($approvedPcvRequests)->concat($approvedRisRequests)->sortByDesc('date')->values();
+        $rejectedRequests = collect($rejectedRequests)->concat($rejectedPcvRequests)->concat($rejectedRisRequests)->sortByDesc('date')->values();
+        $pendingRequests = collect($pendingRequests)->concat($pendingPcvRequests)->concat($pendingRisRequests)->sortByDesc('date')->values();
 
         return Inertia::render('EmployeeDashboard', [
             'employee' => $employee,
@@ -720,7 +853,6 @@ class CustomAuthController extends Controller
             'contact' => $emp->contact ?? null,
             'place_of_birth' => $emp->place_of_birth ?? null,
             'profile_image' => $emp->profile_image ?? null,
-            'e_signature' => $emp->e_signature ?? null,
             'designation' => $designationName,
         ];
 
@@ -733,6 +865,7 @@ class CustomAuthController extends Controller
 
         return Inertia::render('Employee/HumanResourcesRequest', [
             'employee' => $employee,
+            'role' => $role,
             'unreadNotifications' => $unreadCount,
         ]);
     }
@@ -782,7 +915,6 @@ class CustomAuthController extends Controller
             'contact' => $emp->contact ?? null,
             'place_of_birth' => $emp->place_of_birth ?? null,
             'profile_image' => $emp->profile_image ?? null,
-            'e_signature' => $emp->e_signature ?? null,
             'designation' => $designationName,
         ];
 
@@ -795,6 +927,7 @@ class CustomAuthController extends Controller
 
         return Inertia::render('Employee/ProcurementRequest', [
             'employee' => $employee,
+            'role' => $role,
             'unreadNotifications' => $unreadCount,
         ]);
     }
@@ -844,7 +977,6 @@ class CustomAuthController extends Controller
             'contact' => $emp->contact ?? null,
             'place_of_birth' => $emp->place_of_birth ?? null,
             'profile_image' => $emp->profile_image ?? null,
-            'e_signature' => $emp->e_signature ?? null,
             'designation' => $designationName ?? $emp->designation_name ?? $emp->designation ?? null,
         ];
 
@@ -900,7 +1032,6 @@ class CustomAuthController extends Controller
             'contact' => isset($emp->contact) ? $emp->contact : null,
             'place_of_birth' => isset($emp->place_of_birth) ? $emp->place_of_birth : null,
             'profile_image' => $emp->profile_image ?? null,
-            'e_signature' => isset($emp->e_signature) ? $emp->e_signature : null,
         ];
 
         $budgetRequest = null;
@@ -963,7 +1094,6 @@ class CustomAuthController extends Controller
             'contact' => $emp->contact ?? null,
             'place_of_birth' => $emp->place_of_birth ?? null,
             'profile_image' => $emp->profile_image ?? null,
-            'e_signature' => $emp->e_signature ?? null,
             'designation' => $emp->designation_name ?? null,
         ];
 
@@ -976,6 +1106,7 @@ class CustomAuthController extends Controller
 
         return Inertia::render('Employee/AccountingRequest', [
             'employee' => $employee,
+            'role' => $role,
             'unreadNotifications' => $unreadCount,
         ]);
     }
@@ -1144,33 +1275,8 @@ class CustomAuthController extends Controller
     // Upload employee e-signature
     public function uploadEmployeeSignature(Request $request)
     {
-        if ($request->session()->get('role') !== 'employee') {
-            return response()->json(['error' => 'Unauthorized'], 403);
-        }
-
-        $id = $request->session()->get('user_id');
-
-        $validated = $request->validate([
-            'e_signature' => 'required|image|max:2048',
-        ]);
-
-        if ($request->hasFile('e_signature')) {
-            $file = $request->file('e_signature');
-            $filename = 'signature_'.time().'_'.uniqid().'.'.$file->getClientOriginalExtension();
-            $file->move(public_path('uploads/signatures'), $filename);
-            
-            DB::table('employees')
-                ->where('id', $id)
-                ->update(['e_signature' => 'uploads/signatures/'.$filename]);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'E-signature uploaded successfully',
-                'path' => 'uploads/signatures/'.$filename
-            ]);
-        }
-
-        return response()->json(['error' => 'No file uploaded'], 400);
+        // E-signature feature has been removed
+        return response()->json(['error' => 'E-signature upload feature is no longer available'], 404);
     }
 
     // Update employee profile
@@ -1478,7 +1584,7 @@ class CustomAuthController extends Controller
             ->where('requests.assigned_to', $id)
             ->where('requests.assigned_role', 'head')
             ->where('requests.status', 'pending')
-            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email', 'employees.e_signature')
+            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
             ->orderBy('requests.created_at', 'desc')
             ->get()
             ->map(function ($req) {
@@ -1490,7 +1596,7 @@ class CustomAuthController extends Controller
             ->where('requests.assigned_to', $id)
             ->where('requests.assigned_role', 'head')
             ->whereIn('requests.status', ['approved', 'completed'])
-            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email', 'employees.e_signature')
+            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
             ->orderBy('requests.updated_at', 'desc')
             ->get()
             ->map(function ($req) {
@@ -1502,7 +1608,7 @@ class CustomAuthController extends Controller
             ->where('requests.assigned_to', $id)
             ->where('requests.assigned_role', 'head')
             ->where('requests.status', 'rejected')
-            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email', 'employees.e_signature')
+            ->select('requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
             ->orderBy('requests.updated_at', 'desc')
             ->get()
             ->map(function ($req) {
@@ -1518,7 +1624,7 @@ class CustomAuthController extends Controller
             $procurementPendingRequests = DB::table('procurement_requests')
                 ->join('employees', 'procurement_requests.employee_id', '=', 'employees.id')
                 ->where('procurement_requests.status', 'pending')
-                ->select('procurement_requests.*', 'employees.first_name', 'employees.last_name', 'employees.email', 'employees.e_signature')
+                ->select('procurement_requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
                 ->orderBy('procurement_requests.created_at', 'desc')
                 ->get()
                 ->map(function ($req) {
@@ -1528,7 +1634,7 @@ class CustomAuthController extends Controller
             $procurementApprovedRequests = DB::table('procurement_requests')
                 ->join('employees', 'procurement_requests.employee_id', '=', 'employees.id')
                 ->where('procurement_requests.status', 'approved')
-                ->select('procurement_requests.*', 'employees.first_name', 'employees.last_name', 'employees.email', 'employees.e_signature')
+                ->select('procurement_requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
                 ->orderBy('procurement_requests.updated_at', 'desc')
                 ->get()
                 ->map(function ($req) {
@@ -1538,7 +1644,7 @@ class CustomAuthController extends Controller
             $procurementRejectedRequests = DB::table('procurement_requests')
                 ->join('employees', 'procurement_requests.employee_id', '=', 'employees.id')
                 ->where('procurement_requests.status', 'rejected')
-                ->select('procurement_requests.*', 'employees.first_name', 'employees.last_name', 'employees.email', 'employees.e_signature')
+                ->select('procurement_requests.*', 'employees.first_name', 'employees.last_name', 'employees.email')
                 ->orderBy('procurement_requests.updated_at', 'desc')
                 ->get()
                 ->map(function ($req) {
@@ -1564,8 +1670,7 @@ class CustomAuthController extends Controller
                     DB::raw("'Budget' as department"),
                     'employees.first_name',
                     'employees.last_name',
-                    'employees.email',
-                    'employees.e_signature'
+                    'employees.email'
                 )
                 ->orderBy('budget_requests.created_at', 'desc')
                 ->get()
@@ -1586,8 +1691,7 @@ class CustomAuthController extends Controller
                     DB::raw("'Budget' as department"),
                     'employees.first_name',
                     'employees.last_name',
-                    'employees.email',
-                    'employees.e_signature'
+                    'employees.email'
                 )
                 ->orderBy('budget_requests.updated_at', 'desc')
                 ->get()
@@ -1614,8 +1718,7 @@ class CustomAuthController extends Controller
                     DB::raw("'Budget' as department"),
                     'employees.first_name',
                     'employees.last_name',
-                    'employees.email',
-                    'employees.e_signature'
+                    'employees.email'
                 )
                 ->orderBy('budget_requests.updated_at', 'desc')
                 ->get()
@@ -1640,8 +1743,7 @@ class CustomAuthController extends Controller
                     DB::raw("'Budget' as department"),
                     'employees.first_name',
                     'employees.last_name',
-                    'employees.email',
-                    'employees.e_signature'
+                    'employees.email'
                 )
                 ->orderBy('budget_requests.updated_at', 'desc')
                 ->get()
@@ -1668,8 +1770,7 @@ class CustomAuthController extends Controller
                     DB::raw("'Supplies' as department"),
                     'employees.first_name',
                     'employees.last_name',
-                    'employees.email',
-                    'employees.e_signature'
+                    'employees.email'
                 )
                 ->orderBy('supplies_requests.created_at', 'desc')
                 ->get()
@@ -1683,6 +1784,17 @@ class CustomAuthController extends Controller
                 ->select(
                     'supplies_requests.id',
                     'supplies_requests.ris_no',
+                    'supplies_requests.entity_name',
+                    'supplies_requests.division',
+                    'supplies_requests.office',
+                    'supplies_requests.fund_cluster',
+                    'supplies_requests.responsibility_center_code',
+                    'supplies_requests.purpose',
+                    'supplies_requests.items',
+                    'supplies_requests.requested_by',
+                    'supplies_requests.approved_by',
+                    'supplies_requests.issued_by',
+                    'supplies_requests.received_by',
                     'supplies_requests.status',
                     'supplies_requests.created_at as submitted_at',
                     'supplies_requests.updated_at',
@@ -1690,13 +1802,18 @@ class CustomAuthController extends Controller
                     DB::raw("'Supplies' as department"),
                     'employees.first_name',
                     'employees.last_name',
-                    'employees.email',
-                    'employees.e_signature'
+                    'employees.email'
                 )
                 ->orderBy('supplies_requests.updated_at', 'desc')
                 ->get()
                 ->map(function ($req) {
-                    return (array) $req;
+                    $row = (array) $req;
+                    $row['items'] = $row['items'] ? json_decode($row['items'], true) : [];
+                    $row['requested_by'] = $row['requested_by'] ? json_decode($row['requested_by'], true) : null;
+                    $row['approved_by'] = $row['approved_by'] ? json_decode($row['approved_by'], true) : null;
+                    $row['issued_by'] = $row['issued_by'] ? json_decode($row['issued_by'], true) : null;
+                    $row['received_by'] = $row['received_by'] ? json_decode($row['received_by'], true) : null;
+                    return $row;
                 });
 
             $suppliesRejectedRequests = DB::table('supplies_requests')
@@ -1711,8 +1828,7 @@ class CustomAuthController extends Controller
                     DB::raw("'Supplies' as department"),
                     'employees.first_name',
                     'employees.last_name',
-                    'employees.email',
-                    'employees.e_signature'
+                    'employees.email'
                 )
                 ->orderBy('supplies_requests.updated_at', 'desc')
                 ->get()

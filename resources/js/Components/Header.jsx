@@ -434,6 +434,7 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                                     const isLiquidation = notification.type === 'budget_liquidation_submitted';
                                     const isSuppliesRequest = notification.type === 'supplies_request';
                                     const hasDocument = notification.related_request_id && (isApproved || isRejected || notification.type === 'request_completed' || isLiquidation || isSuppliesRequest);
+                                    const hasHeadNavigation = role === 'head' && !!notification.related_request_id;
                                     
                                     return (
                                         <div 
@@ -472,11 +473,11 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                                                 )}
                                             </div>
                                             <p className="text-xs text-gray-600 mt-1">{notification.message}</p>
-                                            {hasDocument && role === 'employee' && (
+                                            {(hasDocument && role === 'employee') || hasHeadNavigation ? (
                                                 <p className="text-[10px] text-blue-600 font-semibold mt-1">
                                                     📄 Click to view document
                                                 </p>
-                                            )}
+                                            ) : null}
                                             <p className="text-[10px] text-gray-400 mt-2">{formatNotificationTime(notification.created_at)}</p>
                                         </div>
                                     );

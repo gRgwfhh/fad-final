@@ -3,7 +3,7 @@ import { Head, router } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 
-export default function AccountingRequest({ employee, unreadNotifications = 0 }) {
+export default function AccountingRequest({ employee, unreadNotifications = 0, role = 'employee' }) {
     const [activeForm, setActiveForm] = useState('coaf'); // coaf or cnpca
 
     const [formData, setFormData] = useState({
@@ -71,14 +71,14 @@ export default function AccountingRequest({ employee, unreadNotifications = 0 })
 
                 <Header
                     user={employee}
-                    role="employee"
-                    accountLabel="Employee Account"
+                    role={role}
+                    accountLabel={role === 'head' ? 'Head Account' : 'Employee Account'}
                     unreadNotifications={unreadNotifications}
                 />
 
                 <main className="w-full px-10 py-12">
                     <div className="bg-white rounded-3xl shadow-2xl p-8">
-                        <button onClick={() => window.history.back()} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                        <button onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
                             <ArrowLeft className="w-4 h-4" />
                             <span>Back to Dashboard</span>
                         </button>

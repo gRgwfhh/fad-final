@@ -344,7 +344,7 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
 
                     <main className="w-full px-8 py-10">
                         <div className="bg-white rounded-3xl shadow-2xl p-8">
-                            <button onClick={() => window.history.back()} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                            <button onClick={() => router.visit(isHead ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
                                 <ArrowLeft className="w-4 h-4" />
                                 <span>Back to Dashboard</span>
                             </button>

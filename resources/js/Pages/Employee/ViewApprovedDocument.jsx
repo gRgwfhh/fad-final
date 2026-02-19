@@ -1,5 +1,6 @@
 import React from 'react';
 import { Head, Link } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 
 export default function ViewApprovedDocument({ employee, unreadNotifications = 0, request }) {
