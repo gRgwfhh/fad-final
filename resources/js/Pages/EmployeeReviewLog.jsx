@@ -1,128 +1,105 @@
+// ...existing code...
+export default EmployeeReviewLog;
 import React, { useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import Header from '../Components/Header';
 import Modal from '../Components/Modal';
 
-// Request Item Component
-const RequestItem = ({ request, statusColor, onView }) => {
-    return (
-        <div className="bg-white border-l-4 hover:shadow-md transition-shadow rounded-lg p-4 mb-4" style={{ borderLeftColor: statusColor }}>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="md:col-span-2">
-                    <h4 className="font-bold text-gray-900 text-lg mb-1">{request.title}</h4>
-                    <p className="text-sm text-gray-600 mb-2">Type: <span className="font-semibold">{request.form_type}</span></p>
-                    {request.description && (
-                        <p className="text-sm text-gray-700 line-clamp-2">{request.description}</p>
-                    )}
-                </div>
-                <div className="flex flex-col justify-between">
-                    <div>
-                        <p className="text-xs text-gray-500 mb-2">Submitted: {request.submitted_at}</p>
-                        {request.completed_at && (
-                            <p className="text-xs text-gray-500 mb-2">Completed: {request.completed_at}</p>
-                        )}
-                        {request.admin_notes && (
-                            <div className="mt-2 p-2 bg-yellow-50 border border-yellow-200 rounded">
-                                <p className="text-xs font-semibold text-yellow-900 mb-1">Admin Notes:</p>
-                                <p className="text-xs text-yellow-800 line-clamp-2">{request.admin_notes}</p>
-                            </div>
-                        )}
-                    </div>
-                    <div className="flex justify-end pt-2">
-                        <button
-                            type="button"
-                            onClick={onView}
-                            className="px-4 py-2 bg-[#091538] text-white font-semibold rounded-lg hover:opacity-90 transition-all text-sm"
-                        >
-                            View
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-};
 
-// Status Pill Button Component
-const StatusPill = ({ status, count, isActive, onClick, bgColor, textColor }) => {
-    return (
+function EmployeeReviewLog(props) {
+    // Fallbacks for required props/variables
+    const statistics = props.statistics || { pending: 0, approved: 0, rejected: 0, completed: 0 };
+    const employee = props.employee || {};
+    const requestsByStatus = props.requestsByStatus || { pending: [], approved: [], rejected: [], completed: [] };
+
+    // Debug: Log the first request and employee object to verify structure
+    if (process.env.NODE_ENV !== 'production') {
+        const debugStatus = Object.keys(requestsByStatus)[0];
+        const debugRequests = requestsByStatus[debugStatus] || [];
+        if (debugRequests.length > 0) {
+            // Log the first request object
+            console.log('DEBUG: First request object:', debugRequests[0]);
+        } else {
+            console.log('DEBUG: No requests in first status');
+        }
+            Object.entries(requestsByStatus).forEach(([status, requests]) => {
+                console.log(`DEBUG: Status group '${status}' has ${requests.length} requests.`);
+                requests.forEach((req, idx) => {
+                    let formData;
+                    try {
+                        formData = typeof req.form_data === 'string' ? JSON.parse(req.form_data) : req.form_data;
+                    } catch (e) { formData = {}; }
+                    console.log(`  [${idx}] id=${req.id}, title='${req.title}', type='${req.form_type}', email='${formData?.emailAddress || formData?.email || ''}'`);
+                });
+            });
+            // Log the employee object
+            console.log('DEBUG: Employee object:', employee);
+    }
+    // Inline StatusPill component (since it's missing)
+    const StatusPill = ({ status, count, isActive, onClick, bgColor, textColor }) => (
         <button
+            type="button"
             onClick={onClick}
-            className={`px-8 py-3 rounded-full font-bold text-lg transition-all transform hover:scale-105 active:scale-95 ${
-                isActive
-                    ? `${bgColor} ${textColor} shadow-lg`
-                    : 'bg-gray-300 text-gray-700 hover:bg-gray-400'
-            }`}
+            className={`px-4 py-2 rounded-full font-semibold shadow text-sm mr-2 mb-2 border-2 ${bgColor} ${textColor} ${isActive ? 'ring-2 ring-offset-2 ring-[#091538]' : ''}`}
+            style={{ borderColor: bgColor.replace('bg-', '#') }}
         >
-            {status.toUpperCase()} ({count})
+            {status} <span className="ml-2">({count})</span>
         </button>
     );
-};
-
-export default function EmployeeReviewLog({ employee, requestsByStatus = {}, statistics = {} }) {
     const [activeStatus, setActiveStatus] = useState('pending');
     const [searchFilter, setSearchFilter] = useState('');
     const [dateFilter, setDateFilter] = useState('');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [selectedRequest, setSelectedRequest] = useState(null);
 
+    // Helper functions for modal
     const openRequestModal = (request) => {
         setSelectedRequest(request);
         setIsModalOpen(true);
     };
-
     const closeRequestModal = () => {
         setIsModalOpen(false);
         setSelectedRequest(null);
     };
-
-    const parseFormData = (value) => {
-        if (!value) {
-            return {};
-        }
-
-        if (typeof value === 'object') {
-            return value;
-        }
-
-        try {
-            const parsed = JSON.parse(value);
-            return parsed && typeof parsed === 'object' ? parsed : {};
-        } catch (error) {
-            return {};
-        }
-    };
-
-    const isBudgetForm = (request, data) => {
-        return request.form_type === 'Budget PCV' || data.pcvNo || data.fundCluster || data.particulars;
-    };
-
-    const isProcurementForm = (request, data) => {
-        return ['PR', 'AOQ', 'RFQ'].includes(request.form_type) || Array.isArray(data.items) || data.department || data.section;
-    };
-
-    const isAccountingForm = (data) => {
-        return data.documentType === 'coaf' || data.documentType === 'cnpca' || data.coafDate || data.cnpcaIssuedDate;
-    };
-
-    const renderKeyValueGrid = (data) => {
-        const entries = Object.entries(data || {});
-        if (!entries.length) {
-            return <p className="text-sm text-gray-500">No form data available.</p>;
-        }
-
+    const RequestItem = ({ request, statusColor, onView }) => {
         return (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {entries.map(([key, value]) => (
-                    <div key={key} className="bg-gray-50 border border-gray-200 rounded p-3">
-                        <p className="text-xs font-semibold text-gray-600">{key}</p>
-                        <p className="text-sm text-gray-900 break-words">{String(value)}</p>
+            <div className="bg-white border-l-4 hover:shadow-md transition-shadow rounded-lg p-4 mb-4" style={{ borderLeftColor: statusColor }}>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="md:col-span-2">
+                        <h4 className="font-bold text-gray-900 text-lg mb-1">{request.title}</h4>
+                        <p className="text-sm text-gray-600 mb-2">Type: <span className="font-semibold">{request.form_type}</span></p>
+                        {request.description && (
+                            <p className="text-sm text-gray-700 line-clamp-2">{request.description}</p>
+                        )}
                     </div>
-                ))}
+                    <div className="flex flex-col justify-between">
+                        <div>
+                            <p className="text-xs text-gray-500 mb-2">Submitted: {request.submitted_at}</p>
+                            {request.completed_at && (
+                                <p className="text-xs text-gray-500 mb-2">Completed: {request.completed_at}</p>
+                            )}
+                            {request.admin_notes && (
+                                <div className="mt-2 p-2 bg-yellow-50 border border-yellow-200 rounded">
+                                    <p className="text-xs font-semibold text-yellow-900 mb-1">Admin Notes:</p>
+                                    <p className="text-xs text-yellow-800 line-clamp-2">{request.admin_notes}</p>
+                                </div>
+                            )}
+                        </div>
+                        <div className="flex justify-end pt-2">
+                            <button
+                                type="button"
+                                onClick={onView}
+                                className="px-4 py-2 bg-[#091538] text-white font-semibold rounded-lg hover:opacity-90 transition-all text-sm"
+                            >
+                                View
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
         );
-    };
+    }
 
     const renderBudgetDetails = (data) => {
         const particulars = Array.isArray(data.particulars) ? data.particulars : [];
@@ -187,29 +164,30 @@ export default function EmployeeReviewLog({ employee, requestsByStatus = {}, sta
                     <div>
                         <p className="text-xs text-gray-500">Requested By</p>
                         <p className="text-sm font-semibold text-gray-900">{data.requestedByName || 'N/A'}</p>
-                    </div>
-                    <div>
-                        <p className="text-xs text-gray-500">Approved By</p>
-                        <p className="text-sm font-semibold text-gray-900">{data.approvedByName || 'N/A'}</p>
-                    </div>
-                    <div>
-                        <p className="text-xs text-gray-500">Paid By</p>
-                        <p className="text-sm font-semibold text-gray-900">{data.paidByName || 'N/A'}</p>
-                    </div>
-                    <div>
-                        <p className="text-xs text-gray-500">Cash Received By</p>
-                        <p className="text-sm font-semibold text-gray-900">{data.cashReceivedBy || 'N/A'}</p>
-                    </div>
-                </div>
-            </div>
-        );
-    };
+            <Modal show={isModalOpen} onClose={closeRequestModal} maxWidth="xl">
+                <div className="bg-white p-8 rounded-xl border border-black shadow-xl max-w-3xl mx-auto relative">
+                    {/* Close Button */}
+                    <button
+                        type="button"
+                        onClick={closeRequestModal}
+                        className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+                        aria-label="Close"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
 
-    const renderProcurementDetails = (data) => {
-        return (
-            <div className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
+                    {selectedRequest && (
+                        <div className="flex flex-col items-center">
+                            <div className="bg-white px-8 py-6 w-full border border-black" style={{ boxShadow: '0 0 0 4px #f3f4f6', maxWidth: '900px' }}>
+                                {/* Header with logos and title, and all modal content */}
+                                ...existing code...
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </Modal>
                         <p className="text-xs text-gray-500">Department</p>
                         <p className="text-sm font-semibold text-gray-900">{data.department || 'N/A'}</p>
                     </div>
@@ -379,16 +357,27 @@ export default function EmployeeReviewLog({ employee, requestsByStatus = {}, sta
 
     // Get current status data
     const currentStatusData = statuses.find(s => s.key === activeStatus);
-    const currentRequests = requestsByStatus[activeStatus] || [];
+    // Only show requests made by the logged-in employee (match by email in form_data)
+    const allRequestsForStatus = requestsByStatus[activeStatus] || [];
+    const currentRequests = allRequestsForStatus.filter(req => {
+        // Try to match by email in form_data
+        try {
+            const formData = typeof req.form_data === 'string' ? JSON.parse(req.form_data) : req.form_data;
+            // Try both emailAddress and email fields
+            return (
+                (formData && (formData.emailAddress === employee.email || formData.email === employee.email))
+            );
+        } catch (e) {
+            return false;
+        }
+    });
 
     // Filter requests based on search and date
     const filteredRequests = currentRequests.filter(req => {
         const matchesSearch = req.title.toLowerCase().includes(searchFilter.toLowerCase()) ||
             req.description.toLowerCase().includes(searchFilter.toLowerCase()) ||
             req.form_type.toLowerCase().includes(searchFilter.toLowerCase());
-        
         const matchesDate = !dateFilter || req.submitted_at.includes(dateFilter);
-        
         return matchesSearch && matchesDate;
     });
 
@@ -486,10 +475,6 @@ export default function EmployeeReviewLog({ employee, requestsByStatus = {}, sta
                         </div>
 
                         {/* Results Count */}
-                        <div className="mb-6 text-sm text-gray-600">
-                            Showing <span className="font-bold text-[#091538]">{filteredRequests.length}</span> of <span className="font-bold">{currentRequests.length}</span> {currentStatusData?.label.toLowerCase()} request(s)
-                        </div>
-
                         {/* Requests List */}
                         <div>
                             {filteredRequests.length > 0 ? (
@@ -524,81 +509,97 @@ export default function EmployeeReviewLog({ employee, requestsByStatus = {}, sta
             </div>
 
             <Modal show={isModalOpen} onClose={closeRequestModal} maxWidth="xl">
-                <div className="p-6">
-                    <div className="flex items-start justify-between gap-4 mb-4">
-                        <div>
-                            <h3 className="text-xl font-bold text-gray-900">Request Details</h3>
-                            <p className="text-sm text-gray-500">Review the form you submitted</p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={closeRequestModal}
-                            className="text-gray-400 hover:text-gray-600"
-                            aria-label="Close"
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        </button>
-                    </div>
+                <div className="bg-white p-8 rounded-xl border border-black shadow-xl max-w-3xl mx-auto relative">
+                    {/* Close Button */}
+                    <button
+                        type="button"
+                        onClick={closeRequestModal}
+                        className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+                        aria-label="Close"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
 
                     {selectedRequest && (
-                        <div className="space-y-4">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div>
-                                    <p className="text-xs text-gray-500">Title</p>
-                                    <p className="text-sm font-semibold text-gray-900">{selectedRequest.title}</p>
-                                </div>
-                                <div>
-                                    <p className="text-xs text-gray-500">Status</p>
-                                    <p className="text-sm font-semibold text-gray-900 capitalize">{selectedRequest.status}</p>
-                                </div>
-                                <div>
-                                    <p className="text-xs text-gray-500">Form Type</p>
-                                    <p className="text-sm font-semibold text-gray-900">{selectedRequest.form_type}</p>
-                                </div>
-                                <div>
-                                    <p className="text-xs text-gray-500">Submitted</p>
-                                    <p className="text-sm font-semibold text-gray-900">{selectedRequest.submitted_at}</p>
-                                </div>
-                                {selectedRequest.completed_at && (
-                                    <div>
-                                        <p className="text-xs text-gray-500">Completed</p>
-                                        <p className="text-sm font-semibold text-gray-900">{selectedRequest.completed_at}</p>
+                        <div className="flex flex-col items-center">
+                            <div className="bg-white px-8 py-6 w-full border border-black" style={{ boxShadow: '0 0 0 4px #f3f4f6', maxWidth: '900px' }}>
+                                {/* Header with logos and title */}
+                                <div className="flex justify-between items-center mb-2">
+                                    <img src="/images/tnf.png" alt="Logo 1" className="h-20 w-auto ml-4" style={{ objectFit: 'contain', maxWidth: '120px' }} />
+                                    <div className="flex-1 flex flex-col items-center">
+                                        <div className="font-bold text-lg tracking-wider">DMW-HRMO-PERSONNEL-A-RQST-25-01-000_</div>
+                                        <div className="font-bold text-2xl mt-1 mb-1">DOCUMENT REQUEST FORM</div>
                                     </div>
-                                )}
-                            </div>
-
-                            {selectedRequest.description && (
-                                <div>
-                                    <p className="text-xs text-gray-500">Description</p>
-                                    <p className="text-sm text-gray-800">{selectedRequest.description}</p>
+                                    <img src="/images/bp.png" alt="Logo 2" className="h-20 w-auto mr-4" style={{ objectFit: 'contain', maxWidth: '120px' }} />
                                 </div>
-                            )}
-
-                            {selectedRequest.admin_notes && (
-                                <div className="p-3 bg-yellow-50 border border-yellow-200 rounded">
-                                    <p className="text-xs font-semibold text-yellow-900 mb-1">Admin Notes</p>
-                                    <p className="text-sm text-yellow-800">{selectedRequest.admin_notes}</p>
+                                <div className="flex justify-end items-center mb-2">
+                                    <span className="text-sm font-semibold mr-2">Date</span>
+                                    <span className="text-sm underline min-w-[120px] text-center">{selectedRequest.submitted_at}</span>
                                 </div>
-                            )}
-
-                            <div>
-                                <p className="text-xs text-gray-500 mb-2">Form Data</p>
-                                {renderFormData(selectedRequest)}
+                                <hr className="border-t border-black mb-2" />
+                                {/* Office info */}
+                                <div className="mb-2 text-base">
+                                    <div className="font-bold">Human Resource Management Office</div>
+                                    <div>Finance and Administrative Division</div>
+                                    <div>Department of Migrant Workers</div>
+                                    <div>Regional Office 10</div>
+                                </div>
+                                {/* Request types */}
+                                <div className="mb-2">
+                                    <div className="font-bold text-base mb-1">May I request for issuance of:</div>
+                                    <div className="ml-6">
+                                        {['Service Record','Certificate of Employment','Certificate of Leave without Pay','Certificate of Leave Credits','Duly Accomplished Office Clearance Certificate Form'].map((type) => (
+                                            <label key={type} className="flex items-center mb-1">
+                                                <input type="checkbox" className="accent-blue-600 w-4 h-4 mr-2" checked={Array.isArray(selectedRequest.form_types) ? selectedRequest.form_types.includes(type) : selectedRequest.form_type === type} readOnly /> {type}
+                                            </label>
+                                        ))}
+                                        <label className="flex items-center mb-1">
+                                            <input type="checkbox" className="accent-blue-600 w-4 h-4 mr-2" checked={Array.isArray(selectedRequest.form_types) ? selectedRequest.form_types.includes('Others') : selectedRequest.form_type === 'Others'} readOnly />
+                                            Others (please specify): <span className="underline ml-2">{selectedRequest.title || ''}</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                {/* Purpose */}
+                                <div className="mb-2">
+                                    <div className="font-bold text-base mb-1">Purpose:</div>
+                                    <div className="ml-6 font-semibold">{selectedRequest.purpose || selectedRequest.description || ''}</div>
+                                    <div className="ml-6 border-b border-black h-4 w-full"></div>
+                                </div>
+                                <hr className="border-t border-black mb-2" />
+                                {/* Additional info */}
+                                <div className="mb-2">
+                                    <div className="font-bold text-base mb-1">Additional Information (if requested):</div>
+                                    <div className="ml-6">
+                                        {['Salary/Cost of Service','Service/Contract Gaps (if any)'].map((info) => (
+                                            <label key={info} className="flex items-center mb-1">
+                                                <input type="checkbox" className="accent-blue-600 w-4 h-4 mr-2" checked={Array.isArray(selectedRequest.additional_infos) ? selectedRequest.additional_infos.includes(info) : selectedRequest.additional_info === info} readOnly /> {info}
+                                            </label>
+                                        ))}
+                                        <label className="flex items-center mb-1">
+                                            <input type="checkbox" className="accent-blue-600 w-4 h-4 mr-2" checked={Array.isArray(selectedRequest.additional_infos) ? selectedRequest.additional_infos.includes('Others') : selectedRequest.additional_info === 'Others'} readOnly />
+                                            Others (please specify): <span className="underline ml-2">{selectedRequest.additional_info_others || ''}</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <hr className="border-t border-black mb-2" />
+                                {/* Division, contact, signature */}
+                                <div className="flex justify-between items-center mb-2">
+                                    <div className="font-bold text-base">Division</div>
+                                    <div className="font-bold text-base">Signature over Printed Name</div>
+                                </div>
+                                <div className="flex justify-between items-center mb-2">
+                                    <div className="underline text-base min-w-[220px]">{selectedRequest.division || 'Regional Office'}</div>
+                                    <div className="underline text-base min-w-[220px]">{employee?.first_name} {employee?.last_name}</div>
+                                </div>
+                                <div className="flex justify-between items-center mb-2">
+                                    <div className="font-bold text-base">Contact no.:</div>
+                                    <div className="text-base">{employee?.contact_no || ''}</div>
+                                </div>
                             </div>
                         </div>
                     )}
-
-                    <div className="mt-6 flex justify-end">
-                        <button
-                            type="button"
-                            onClick={closeRequestModal}
-                            className="px-4 py-2 rounded-lg text-sm font-medium transition-all bg-[#091538] text-white hover:opacity-90"
-                        >
-                            Close
-                        </button>
-                    </div>
                 </div>
             </Modal>
         </>

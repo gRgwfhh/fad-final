@@ -15,7 +15,7 @@ function isRisRequest(req) {
     return req.form_type === 'RIS';
 }
 
-const EmployeeDashboard = ({ employee, unreadNotifications = 0, requests = { approved: [], rejected: [], pending: [] } }) => {
+const EmployeeDashboard = ({ employee, unreadNotifications = 0, approvedRequests = [], rejectedRequests = [], pendingRequests = [] }) => {
     const [showRequestToggle, setShowRequestToggle] = useState(false);
     const [selectedRequestType, setSelectedRequestType] = useState('pending');
     const [showModal, setShowModal] = useState(false);
@@ -24,6 +24,13 @@ const EmployeeDashboard = ({ employee, unreadNotifications = 0, requests = { app
     const handleRequestClick = (req, requestType) => {
         setSelectedRequest({ ...req, requestType });
         setShowModal(true);
+    };
+
+    // Map request type to correct array
+    const requestMap = {
+        approved: approvedRequests,
+        rejected: rejectedRequests,
+        pending: pendingRequests,
     };
 
     return (
@@ -131,8 +138,8 @@ const EmployeeDashboard = ({ employee, unreadNotifications = 0, requests = { app
                                             </div>
                                         </div>
                                         <div className="p-4 space-y-2 h-[480px] overflow-y-auto">
-                                            {requests.approved.length > 0 ? (
-                                                requests.approved.map((req) => (
+                                            {requestMap.approved.length > 0 ? (
+                                                requestMap.approved.map((req) => (
                                                     <div
                                                         key={req.id}
                                                         onClick={() => handleRequestClick(req, 'approved')}
@@ -143,13 +150,13 @@ const EmployeeDashboard = ({ employee, unreadNotifications = 0, requests = { app
                                                                 {req.title}
                                                             </p>
                                                             <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                                                                isPcvRequest(req)
+                                                                req.requestType === 'pcv'
                                                                     ? 'bg-blue-100 text-blue-700'
-                                                                    : isRisRequest(req)
+                                                                    : req.requestType === 'ris'
                                                                         ? 'bg-orange-100 text-orange-700'
                                                                         : 'bg-purple-100 text-purple-700'
                                                             }`}>
-                                                                {isPcvRequest(req) ? 'PCV' : isRisRequest(req) ? 'RIS' : 'HR'}
+                                                                {req.requestType === 'pcv' ? 'PCV' : req.requestType === 'ris' ? 'RIS' : 'HR'}
                                                             </span>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
@@ -177,8 +184,8 @@ const EmployeeDashboard = ({ employee, unreadNotifications = 0, requests = { app
                                             </div>
                                         </div>
                                         <div className="p-4 space-y-2 h-[480px] overflow-y-auto">
-                                            {requests.rejected.length > 0 ? (
-                                                requests.rejected.map((req) => (
+                                            {requestMap.rejected.length > 0 ? (
+                                                requestMap.rejected.map((req) => (
                                                     <div
                                                         key={req.id}
                                                         onClick={() => handleRequestClick(req, 'rejected')}
@@ -189,13 +196,13 @@ const EmployeeDashboard = ({ employee, unreadNotifications = 0, requests = { app
                                                                 {req.title}
                                                             </p>
                                                             <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                                                                isPcvRequest(req)
+                                                                req.requestType === 'pcv'
                                                                     ? 'bg-blue-100 text-blue-700'
-                                                                    : isRisRequest(req)
+                                                                    : req.requestType === 'ris'
                                                                         ? 'bg-orange-100 text-orange-700'
                                                                         : 'bg-purple-100 text-purple-700'
                                                             }`}>
-                                                                {isPcvRequest(req) ? 'PCV' : isRisRequest(req) ? 'RIS' : 'HR'}
+                                                                {req.requestType === 'pcv' ? 'PCV' : req.requestType === 'ris' ? 'RIS' : 'HR'}
                                                             </span>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
@@ -223,8 +230,8 @@ const EmployeeDashboard = ({ employee, unreadNotifications = 0, requests = { app
                                             </div>
                                         </div>
                                         <div className="p-4 space-y-2 h-[480px] overflow-y-auto">
-                                            {requests.pending.length > 0 ? (
-                                                requests.pending.map((req) => (
+                                            {requestMap.pending.length > 0 ? (
+                                                requestMap.pending.map((req) => (
                                                     <div
                                                         key={req.id}
                                                         onClick={() => handleRequestClick(req, 'pending')}
@@ -235,13 +242,13 @@ const EmployeeDashboard = ({ employee, unreadNotifications = 0, requests = { app
                                                                 {req.title}
                                                             </p>
                                                             <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                                                                isPcvRequest(req)
+                                                                req.requestType === 'pcv'
                                                                     ? 'bg-blue-100 text-blue-700'
-                                                                    : isRisRequest(req)
+                                                                    : req.requestType === 'ris'
                                                                         ? 'bg-orange-100 text-orange-700'
                                                                         : 'bg-purple-100 text-purple-700'
                                                             }`}>
-                                                                {isPcvRequest(req) ? 'PCV' : isRisRequest(req) ? 'RIS' : 'HR'}
+                                                                {req.requestType === 'pcv' ? 'PCV' : req.requestType === 'ris' ? 'RIS' : 'HR'}
                                                             </span>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
