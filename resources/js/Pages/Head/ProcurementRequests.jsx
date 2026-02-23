@@ -3,6 +3,18 @@ import { Head } from '@inertiajs/react';
 import Header from '../../Components/Header';
 
 export default function ProcurementRequests({ head, pendingRequests = [], approvedRequests = [], rejectedRequests = [], unreadNotifications = 0 }) {
+        // Listen for real-time updates via Laravel Echo
+        useEffect(() => {
+            if (!window.Echo || !head?.id) return;
+            const channel = window.Echo.private(`head.${head.id}`);
+            const handler = (data) => {
+                window.location.reload();
+            };
+            channel.listen('.RequestUpdated', handler);
+            return () => {
+                channel.stopListening('.RequestUpdated', handler);
+            };
+        }, [head?.id]);
     const [currentTab, setCurrentTab] = useState('pending');
     const [selectedRequest, setSelectedRequest] = useState(null);
     const [modalOpen, setModalOpen] = useState(false);

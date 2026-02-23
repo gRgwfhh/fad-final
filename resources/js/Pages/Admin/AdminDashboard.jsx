@@ -2,11 +2,12 @@ import React, { useState } from 'react';
 import { Head, Link, usePage } from '@inertiajs/react';
 import Header from '../../Components/Header';
 import { BarChart2, User } from 'lucide-react';
+import ManageDesignationsCard from './ManageDesignations';
 
 export default function AdminDashboard() {
     const { admin, statistics = {}, auditLogs = [], pendingRequests = [], completedRequests = [], archivedRequests = [] } = usePage().props;
     const [activeTab, setActiveTab] = useState(null);
-    
+    const [activeView, setActiveView] = useState(null); // For modular cards below audit logs
     // Pagination states
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 5;
@@ -187,11 +188,16 @@ export default function AdminDashboard() {
                                 </div>
                             </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-4">
-                            <Link href="/register-head" className="bg-[#091538] text-white text-[12px] font-black py-3 rounded-full text-center hover:bg-[#15244d] transition-all">REGISTER ACCOUNT</Link>
-                            <button className="bg-[#091538] text-white text-[12px] font-black py-3 rounded-full hover:bg-[#15244d] transition-all">ACCOUNTS</button>
-                            <button className="bg-[#091538] text-white text-[12px] font-black py-3 rounded-full hover:bg-[#15244d] transition-all">MANAGE DESIGNATIONS</button>
-                            <button className="bg-[#091538] text-white text-[12px] font-black py-3 rounded-full hover:bg-[#15244d] transition-all">MANAGE OFFICES</button>
+                        <div className="flex flex-wrap gap-8 justify-center py-6">
+                            <Link href="/register-head" className="min-w-[260px] px-12 py-4 rounded-full font-black text-[15px] tracking-widest uppercase border-2 border-white bg-[#091538] text-white text-center hover:bg-[#15244d] transition-all focus:outline-none">REGISTER ACCOUNT</Link>
+                            <button className="min-w-[260px] px-12 py-4 rounded-full font-black text-[15px] tracking-widest uppercase border-2 border-white bg-[#091538] text-white hover:bg-[#15244d] transition-all focus:outline-none">ACCOUNTS</button>
+                            <button
+                                className="min-w-[260px] px-12 py-4 rounded-full font-black text-[15px] tracking-widest uppercase border-2 border-white bg-[#091538] text-white hover:bg-[#15244d] transition-all focus:outline-none"
+                                onClick={() => setActiveView('manage_designations')}
+                            >
+                                MANAGE DESIGNATIONS
+                            </button>
+                            <button className="min-w-[260px] px-12 py-4 rounded-full font-black text-[15px] tracking-widest uppercase border-2 border-white bg-[#091538] text-white hover:bg-[#15244d] transition-all focus:outline-none">MANAGE OFFICES</button>
                         </div>
                     </div>
                 </section>
@@ -218,22 +224,28 @@ export default function AdminDashboard() {
                     ))}
                 </section>
 
-                {/* SECTION 3: DATA TABLE */}
-                {activeTab && (
-                    <section className="bg-white rounded-[1.25rem] shadow-2xl overflow-hidden border border-white animate-in fade-in slide-in-from-bottom-10 duration-700">
-                        <div className="bg-white px-10 py-6 flex justify-between items-center border-b border-gray-100">
-                            <h3 className="text-[#091538] font-black uppercase text-[15px] tracking-[0.3em]">
-                                {activeTab.replace('_', ' ')} DATA VIEW
-                            </h3>
-                            <button
-                                onClick={() => setActiveTab(null)}
-                                className="text-gray-400 hover:text-[#091538] px-4 py-2 rounded-full text-[13px] font-black uppercase tracking-widest transition-all"
-                                style={{ background: 'transparent', border: 'none' }}
-                            >Close ✕</button>
-                        </div>
-                        {renderTable()}
-                    </section>
-                )}
+                {/* SECTION 3: DATA TABLE OR MANAGE DESIGNATIONS CARD */}
+                <div className="w-full max-w-6xl mx-auto">
+                    {activeView === 'manage_designations' ? (
+                        <ManageDesignationsCard admin={admin} onClose={() => setActiveView(null)} />
+                    ) : (
+                        activeTab && (
+                            <section className="bg-white rounded-[1.25rem] shadow-2xl overflow-hidden border border-white animate-in fade-in slide-in-from-bottom-10 duration-700">
+                                <div className="bg-white px-10 py-6 flex justify-between items-center border-b border-gray-100">
+                                    <h3 className="text-[#091538] font-black uppercase text-[15px] tracking-[0.3em]">
+                                        {activeTab.replace('_', ' ')} DATA VIEW
+                                    </h3>
+                                    <button
+                                        onClick={() => setActiveTab(null)}
+                                        className="text-gray-400 hover:text-[#091538] px-4 py-2 rounded-full text-[13px] font-black uppercase tracking-widest transition-all"
+                                        style={{ background: 'transparent', border: 'none' }}
+                                    >Close ✕</button>
+                                </div>
+                                {renderTable()}
+                            </section>
+                        )
+                    )}
+                </div>
             </main>
         </div>
     );

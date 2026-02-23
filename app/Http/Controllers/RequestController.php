@@ -91,9 +91,9 @@ class RequestController extends Controller
             $notification = DB::table('notifications')->where('id', $notificationId)->first();
             // event(new NotificationSent($notification, 'employee', $req->employee_id));
 
-            // Broadcast request update event
+            // Broadcast request update event to heads
             $updatedRequest = DB::table('requests')->where('id', $validated['request_id'])->first();
-            // event(new RequestUpdated($updatedRequest, 'approved', $req->employee_id));
+            event(new RequestUpdated($updatedRequest, 'approved', 'head'));
         }
 
         // Get user info based on role
@@ -166,9 +166,9 @@ class RequestController extends Controller
             $notification = DB::table('notifications')->where('id', $notificationId)->first();
             // event(new NotificationSent($notification, 'employee', $req->employee_id));
 
-            // Broadcast request update event
+            // Broadcast request update event to heads
             $updatedRequest = DB::table('requests')->where('id', $validated['request_id'])->first();
-            // event(new RequestUpdated($updatedRequest, 'rejected', $req->employee_id));
+            event(new RequestUpdated($updatedRequest, 'rejected', 'head'));
         }
 
         // Notify employee about rejection

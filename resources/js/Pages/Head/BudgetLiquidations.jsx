@@ -1,3 +1,15 @@
+    // Listen for real-time updates via Laravel Echo
+    React.useEffect(() => {
+        if (!window.Echo || !head?.id) return;
+        const channel = window.Echo.private(`head.${head.id}`);
+        const handler = (data) => {
+            window.location.reload();
+        };
+        channel.listen('.RequestUpdated', handler);
+        return () => {
+            channel.stopListening('.RequestUpdated', handler);
+        };
+    }, [head?.id]);
 import React, { useState, useEffect } from 'react';
 import { router, Head } from '@inertiajs/react';
 import Header from '../../Components/Header';

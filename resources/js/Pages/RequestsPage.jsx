@@ -734,6 +734,18 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             </div>
 
+
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Address</label>
+                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.address || ''}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Name of Immediate Supervisor</label>
+                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.approved_by_name || '(Name of Immediate Supervisor)'}</p>
+                                                </div>
+                                            </div>
+
                                             <div className="grid grid-cols-2 gap-6">
                                                 <div>
                                                     <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Department</label>
@@ -743,14 +755,6 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Payee/Office</label>
                                                     <p className="text-base text-gray-700 mt-2">{budgetDetails?.payee_office || ''}</p>
                                                 </div>
-                                            </div>
-
-                                            <div className="grid grid-cols-2 gap-6">
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Address</label>
-                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.address || ''}</p>
-                                                </div>
-                                                <div></div>
                                             </div>
 
                                             <div>
@@ -764,6 +768,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             </div>
 
+
                                             <div>
                                                 <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Amounts</label>
                                                 <div className="mt-2 space-y-2">
@@ -773,6 +778,13 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                         </div>
                                                     ))}
                                                 </div>
+                                                {/* Decline Reason for rejected requests */}
+                                                {selectedRequest.status === 'rejected' && budgetDetails?.rejection_reason && (
+                                                    <div className="mt-4">
+                                                        <label className="text-xs uppercase font-black text-red-500 tracking-widest">Decline Reason</label>
+                                                        <p className="text-base text-gray-700 mt-2">{budgetDetails.rejection_reason}</p>
+                                                    </div>
+                                                )}
                                             </div>
 
                                             {selectedRequest.status === 'submitted' && (
