@@ -12,15 +12,12 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
         coafProcurementDescription: '',
         coafTotalAmount: '',
         coafIssuedDate: new Date().toISOString().split('T')[0],
-        coafSignatoryName: 'Janice B. Beating',
-        coafSignatoryPosition: 'Accountant III',
-        
+        // Signatory fields removed
         // Certification of No Pending Cash Advance (CNPCA)
         cnpcaEmployeeName: '',
         cnpcaEmployeePosition: '',
         cnpcaIssuedDate: new Date().toISOString().split('T')[0],
-        cnpcaSignatoryName: 'Mary Claire P. Zalsos',
-        cnpcaSignatoryPosition: 'Accountant-Designate',
+        // Signatory fields removed
         cnpcaIssuedPlace: 'Cagayan de Oro City',
     });
 
@@ -41,16 +38,14 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                 coafProcurementDescription: formData.coafProcurementDescription,
                 coafTotalAmount: formData.coafTotalAmount,
                 coafIssuedDate: formData.coafIssuedDate,
-                coafSignatoryName: formData.coafSignatoryName,
-                coafSignatoryPosition: formData.coafSignatoryPosition,
+                // Signatory fields removed
             }
             : {
                 documentType: 'cnpca',
                 cnpcaEmployeeName: formData.cnpcaEmployeeName,
                 cnpcaEmployeePosition: formData.cnpcaEmployeePosition,
                 cnpcaIssuedDate: formData.cnpcaIssuedDate,
-                cnpcaSignatoryName: formData.cnpcaSignatoryName,
-                cnpcaSignatoryPosition: formData.cnpcaSignatoryPosition,
+                // Signatory fields removed
                 cnpcaIssuedPlace: formData.cnpcaIssuedPlace,
             };
 
@@ -154,26 +149,7 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                                                 placeholder="₱0.00"
                                             />
                                         </div>
-                                        <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Signatory Name</label>
-                                            <input
-                                                type="text"
-                                                name="coafSignatoryName"
-                                                value={formData.coafSignatoryName}
-                                                onChange={handleInputChange}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                                            />
-                                        </div>
-                                        <div className="md:col-span-2">
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Signatory Position</label>
-                                            <input
-                                                type="text"
-                                                name="coafSignatoryPosition"
-                                                value={formData.coafSignatoryPosition}
-                                                onChange={handleInputChange}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                                            />
-                                        </div>
+                                        {/* Signatory fields removed */}
                                     </div>
                                 </section>
                             )}
@@ -224,26 +200,7 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
                                             />
                                         </div>
-                                        <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Signatory Name</label>
-                                            <input
-                                                type="text"
-                                                name="cnpcaSignatoryName"
-                                                value={formData.cnpcaSignatoryName}
-                                                onChange={handleInputChange}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Signatory Position</label>
-                                            <input
-                                                type="text"
-                                                name="cnpcaSignatoryPosition"
-                                                value={formData.cnpcaSignatoryPosition}
-                                                onChange={handleInputChange}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                                            />
-                                        </div>
+                                        {/* Signatory fields removed */}
                                     </div>
                                 </section>
                             )}

@@ -45,7 +45,7 @@ Route::get('/employee/human-resources/request', [CustomAuthController::class, 'e
 Route::get('/employee/procurement/request', [CustomAuthController::class, 'employeeProcurementRequest'])->name('employee.procurement.request');
 Route::get('/employee/supplies/request', [CustomAuthController::class, 'employeeSuppliesRequest'])->name('employee.supplies.request');
 Route::get('/employee/budget/request', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request');
-Route::get('/employee/budget/request/{requestId?}', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request');
+Route::get('/employee/budget/request/{requestId?}', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request.detail');
 Route::get('/employee/accounting/request', [CustomAuthController::class, 'employeeAccountingRequest'])->name('employee.accounting.request');
 
 Route::get('/employee/review-log', [CustomAuthController::class, 'employeeReviewLog'])->name('employee.review.log');
@@ -172,3 +172,4 @@ Route::get('/test-broadcast', function () {
 
 // Optional: You can comment this out if you want to use our custom AuthController exclusively
 // require __DIR__.'/auth.php';
+

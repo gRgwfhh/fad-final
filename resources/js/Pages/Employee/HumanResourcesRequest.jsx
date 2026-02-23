@@ -19,14 +19,6 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
     const formRef = useRef(null);
     const [showPdfPreview, setShowPdfPreview] = useState(false);
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
-    const [eSignatureFile, setESignatureFile] = useState(null);
-    const [eSignaturePreview, setESignaturePreview] = useState(employee?.e_signature || null);
-    const [signaturePosition, setSignaturePosition] = useState({ x: 0, y: 0 });
-    const [signatureSize, setSignatureSize] = useState({ width: 100, height: 50 });
-    const [isDraggingSignature, setIsDraggingSignature] = useState(false);
-    const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-    const [isResizing, setIsResizing] = useState(false);
-    const signatureContainerRef = useRef(null);
     const [successMessage, setSuccessMessage] = useState('');
     const [exportFormat, setExportFormat] = useState('word');
     const [importFormat, setImportFormat] = useState('word');
@@ -328,95 +320,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         return () => document.removeEventListener('keydown', handleEscKey);
     }, [showPdfPreview]);
 
-    const handleESignatureUpload = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            setESignatureFile(file);
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                setESignaturePreview(reader.result);
-                setSignaturePosition({ x: 0, y: 0 });
-                setSignatureSize({ width: 100, height: 50 });
-            };
-            reader.readAsDataURL(file);
-        }
-    };
-
-    // Signature drag handlers
-    const handleSignatureMouseDown = (e) => {
-        if (e.button === 0 && !isResizing) {
-            setIsDraggingSignature(true);
-            setDragStart({
-                x: e.clientX - signaturePosition.x,
-                y: e.clientY - signaturePosition.y,
-            });
-        }
-    };
-
-    const handleMouseMove = (e) => {
-        if (isDraggingSignature && signatureContainerRef.current) {
-            const rect = signatureContainerRef.current.getBoundingClientRect();
-            let newX = e.clientX - dragStart.x - rect.left;
-            let newY = e.clientY - dragStart.y - rect.top;
-
-            // Keep signature within bounds
-            newX = Math.max(0, Math.min(newX, rect.width - signatureSize.width));
-            newY = Math.max(0, Math.min(newY, rect.height - signatureSize.height));
-
-            setSignaturePosition({ x: newX, y: newY });
-        }
-    };
-
-    const handleMouseUp = () => {
-        setIsDraggingSignature(false);
-    };
-
-    // Resize handlers
-    const handleResizeStart = (e) => {
-        e.stopPropagation();
-        setIsResizing(true);
-        setDragStart({ x: e.clientX, y: e.clientY });
-    };
-
-    const handleResizeMove = (e) => {
-        if (isResizing) {
-            const deltaX = e.clientX - dragStart.x;
-            const deltaY = e.clientY - dragStart.y;
-
-            const newWidth = Math.max(50, signatureSize.width + deltaX);
-            const newHeight = Math.max(30, signatureSize.height + deltaY);
-
-            setSignatureSize({ width: newWidth, height: newHeight });
-            setDragStart({ x: e.clientX, y: e.clientY });
-        }
-    };
-
-    const handleResizeEnd = () => {
-        setIsResizing(false);
-    };
-
-    // Add event listeners for dragging and resizing
-    useEffect(() => {
-        if (isDraggingSignature) {
-            document.addEventListener('mousemove', handleMouseMove);
-            document.addEventListener('mouseup', handleMouseUp);
-            return () => {
-                document.removeEventListener('mousemove', handleMouseMove);
-                document.removeEventListener('mouseup', handleMouseUp);
-            };
-        }
-    }, [isDraggingSignature, signaturePosition, signatureSize, dragStart]);
-
-    useEffect(() => {
-        if (isResizing) {
-            document.addEventListener('mousemove', handleResizeMove);
-            document.addEventListener('mouseup', handleResizeEnd);
-            return () => {
-                document.removeEventListener('mousemove', handleResizeMove);
-                document.removeEventListener('mouseup', handleResizeEnd);
-            };
-        }
-    }, [isResizing, signatureSize, dragStart]);
+    // ...existing code...
 
     // Auto-hide success message after 3 seconds
     useEffect(() => {
@@ -461,24 +365,6 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             return;
         }
         
-        // First upload e-signature if a new one was selected
-        if (eSignatureFile) {
-            const signatureFormData = new FormData();
-            signatureFormData.append('e_signature', eSignatureFile);
-            
-            try {
-                await fetch('/employee/upload-signature', {
-                    method: 'POST',
-                    body: signatureFormData,
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                    },
-                });
-            } catch (error) {
-                console.error('Error uploading signature:', error);
-            }
-        }
-        
         // Then submit the form using fetch to avoid Inertia issues
         try {
             const response = await fetch('/request/submit', {
@@ -496,12 +382,13 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             });
 
             const data = await response.json();
-            
-            if (data.success) {
+            if ((data.success && !data.error) || (data.request_id && !data.error)) {
                 setSuccessMessage('Request submitted successfully! The HR head will review your request.');
                 setTimeout(() => {
                     window.location.href = '/employee_dashboard';
                 }, 2000);
+            } else if (data.error) {
+                setSuccessMessage(`Error submitting request: ${data.error}`);
             } else {
                 setSuccessMessage('Error submitting request. Please try again.');
             }

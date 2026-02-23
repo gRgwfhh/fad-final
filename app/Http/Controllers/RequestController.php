@@ -89,11 +89,11 @@ class RequestController extends Controller
 
             // Broadcast notification event
             $notification = DB::table('notifications')->where('id', $notificationId)->first();
-            event(new NotificationSent($notification, 'employee', $req->employee_id));
+            // event(new NotificationSent($notification, 'employee', $req->employee_id));
 
             // Broadcast request update event
             $updatedRequest = DB::table('requests')->where('id', $validated['request_id'])->first();
-            event(new RequestUpdated($updatedRequest, 'approved', $req->employee_id));
+            // event(new RequestUpdated($updatedRequest, 'approved', $req->employee_id));
         }
 
         // Get user info based on role
@@ -164,11 +164,11 @@ class RequestController extends Controller
 
             // Broadcast notification event
             $notification = DB::table('notifications')->where('id', $notificationId)->first();
-            event(new NotificationSent($notification, 'employee', $req->employee_id));
+            // event(new NotificationSent($notification, 'employee', $req->employee_id));
 
             // Broadcast request update event
             $updatedRequest = DB::table('requests')->where('id', $validated['request_id'])->first();
-            event(new RequestUpdated($updatedRequest, 'rejected', $req->employee_id));
+            // event(new RequestUpdated($updatedRequest, 'rejected', $req->employee_id));
         }
 
         // Notify employee about rejection
@@ -252,22 +252,127 @@ class RequestController extends Controller
      */
     public function submitRequest(Request $request)
     {
-        if ($request->session()->get('role') !== 'employee') {
-            return response()->json(['error' => 'Unauthorized'], 403);
+        try {
+            if ($request->session()->get('role') !== 'employee') {
+                return response()->json(['error' => 'Unauthorized'], 403);
+            }
+
+            $validated = $request->validate([
+                'title' => 'nullable|string|max:255',
+                'description' => 'nullable|string',
+                'form_type' => 'nullable|string|max:100',
+                'department' => 'nullable|string|max:100',
+                'form_data' => 'nullable|array',
+            ]);
+
+            $employeeId = $request->session()->get('user_id');
+            $employee = DB::table('employees')->where('id', $employeeId)->first();
+
+            // ...existing code...
+            $assignedToId = null;
+            $assignedRole = null;
+            $department = isset($validated['department']) ? trim((string) $validated['department']) : '';
+
+            if ($department === '' && ($validated['form_type'] ?? '') === 'HR Request') {
+                $department = 'Human Resources';
+            }
+
+            if ($department === '') {
+                $department = 'Human Resources';
+            }
+
+            if ($department) {
+                $normalizedDepartment = strtolower(trim($department));
+                $head = DB::table('heads')
+                    ->whereRaw('LOWER(department) = ?', [$normalizedDepartment])
+                    ->first();
+
+                if (!$head && $normalizedDepartment === 'human resources') {
+                    $head = DB::table('heads')
+                        ->whereRaw('LOWER(department) LIKE ?', ['%human%'])
+                        ->first();
+                }
+
+                if ($head) {
+                    $assignedToId = $head->id;
+                    $assignedRole = 'head';
+                }
+            }
+
+            // Prepare employee name for logging/notifications
+            $employeeName = $employee ? "{$employee->first_name} {$employee->last_name}" : 'Unknown';
+
+            // Create the request
+            $requestId = DB::table('requests')->insertGetId([
+                'employee_id' => $employeeId,
+                'title' => $validated['title'] ?? 'HR Document Request',
+                'description' => $validated['description'] ?? null,
+                'form_type' => $validated['form_type'] ?? 'HR Request',
+                'department' => $department,
+                'form_data' => isset($validated['form_data']) ? json_encode($validated['form_data']) : null,
+                'assigned_to' => $assignedToId,
+                'assigned_role' => $assignedRole,
+                'status' => 'pending',
+                'submitted_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            // Create notification for the assigned head
+            if ($assignedToId && $assignedRole === 'head') {
+                $notificationId = DB::table('notifications')->insertGetId([
+                    'recipient_role' => 'head',
+                    'recipient_id' => $assignedToId,
+                    'type' => 'request_submitted',
+                    'title' => 'New Request Submitted',
+                    'message' => "{$employeeName} submitted a new " . ($validated['form_type'] ?? 'Request') . " request to " . ($validated['department'] ?? 'your department'),
+                    'related_request_id' => $requestId,
+                    'is_read' => false,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                // Broadcast notification event
+                $notification = DB::table('notifications')->where('id', $notificationId)->first();
+                // event(new NotificationSent($notification, 'head', $assignedToId));
+            }
+
+            // Create notification for the submitting employee
+            $employeeNotificationId = DB::table('notifications')->insertGetId([
+                'recipient_role' => 'employee',
+                'recipient_id' => $employeeId,
+                'type' => 'request_submitted',
+                'title' => 'Human Resources Request Submitted',
+                'message' => 'Your human resources request has been submitted and is pending approval.',
+                'related_request_id' => $requestId,
+                'is_read' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            // Broadcast notification event to employee
+            $employeeNotification = DB::table('notifications')->where('id', $employeeNotificationId)->first();
+            event(new NotificationSent($employeeNotification, 'employee', $employeeId));
+
+            // Log the action
+            AuditLogger::log('employee', $employeeName, 'Submit Request', $employee->email, "Submitted request #{$requestId} - HR Document Request");
+
+            if (!$assignedToId) {
+                AuditLogger::log('system', 'System', 'Request Assignment Failed', 'system@local', "Request #{$requestId} has no assigned head for department: " . ($department ?? 'N/A'));
+            }
+
+            return response()->json(['success' => true, 'message' => 'Request submitted successfully', 'request_id' => $requestId]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Validation failed',
+                'details' => $e->errors(),
+            ], 422);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 500);
         }
-
-        $validated = $request->validate([
-            'title' => 'nullable|string|max:255',
-            'description' => 'nullable|string',
-            'form_type' => 'nullable|string|max:100',
-            'department' => 'nullable|string|max:100',
-            'form_data' => 'nullable|array',
-        ]);
-
-        $employeeId = $request->session()->get('user_id');
-        $employee = DB::table('employees')->where('id', $employeeId)->first();
-
-        // Determine department and assign to appropriate head
         $assignedToId = null;
         $assignedRole = null;
         $department = isset($validated['department']) ? trim((string) $validated['department']) : '';
@@ -350,7 +455,7 @@ class RequestController extends Controller
         ]);
         // Broadcast notification event to employee
         $employeeNotification = DB::table('notifications')->where('id', $employeeNotificationId)->first();
-        event(new NotificationSent($employeeNotification, 'employee', $employeeId));
+        // event(new NotificationSent($employeeNotification, 'employee', $employeeId));
 
         // Log the action
         AuditLogger::log('employee', $employeeName, 'Submit Request', $employee->email, "Submitted request #{$requestId} - HR Document Request");
