@@ -63,12 +63,12 @@ export default function Login() {
                             PORTAL
                         </h1>
 
-                        {/* Sign In Box: Rounded-20px from your PHP style */}
+                        {/* Sign Up Box: Rounded-20px from your PHP style */}
                         <Link 
                             href="/register" 
                             className="inline-block bg-[#091538] text-white text-[20px] font-[900] px-10 py-[10px] rounded-[20px] mt-10 shadow-2xl hover:scale-105 transition-transform uppercase"
                         >
-                            Sign In
+                            Sign Up
                         </Link>
                     </div>
                 </div>

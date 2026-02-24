@@ -1,9 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Head } from '@inertiajs/react';
-import { ArrowLeft } from 'lucide-react';
-import Header from '../../Components/Header';
 
-export default function ManageOffices({ admin, offices: initialOffices }) {
+export default function Offices({ admin, offices: initialOffices, onClose }) {
     const [offices, setOffices] = useState(initialOffices || []);
     const [newOfficeName, setNewOfficeName] = useState('');
     const [newOfficeCode, setNewOfficeCode] = useState('');
@@ -17,188 +14,158 @@ export default function ManageOffices({ admin, offices: initialOffices }) {
     const [loading, setLoading] = useState(false);
     const [successMessage, setSuccessMessage] = useState('');
     const [errorMessage, setErrorMessage] = useState('');
-
-    useEffect(() => {
-        fetchOffices();
-    }, []);
-
-    const fetchOffices = async () => {
-        try {
-            const response = await fetch('/api/offices');
-            const data = await response.json();
-            setOffices(data);
-        } catch (error) {
-            console.error('Error fetching offices:', error);
-            setErrorMessage('Failed to load offices');
-        }
+    const [viewModalOpen, setViewModalOpen] = useState(false);
+    const [viewOffice, setViewOffice] = useState(null);
+    // Modal open handler
+    const handleViewOffice = (office) => {
+        setViewOffice(office);
+        setViewModalOpen(true);
     };
+        // Removed duplicate state declarations
 
-    const handleAddOffice = async (e) => {
-        e.preventDefault();
-        
-        if (!newOfficeName.trim()) {
-            setErrorMessage('Office name is required');
-            return;
-        }
+        useEffect(() => {
+            fetchOffices();
+        }, []);
 
-        setLoading(true);
-        setErrorMessage('');
-        setSuccessMessage('');
-
-        try {
-            const response = await fetch('/api/offices', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                },
-                body: JSON.stringify({
-                    name: newOfficeName,
-                    code: newOfficeCode || null,
-                    description: newOfficeDesc || null,
-                    is_active: newOfficeActive,
-                }),
-            });
-
-            const data = await response.json();
-
-            if (response.ok) {
-                setSuccessMessage('Office added successfully');
-                setNewOfficeName('');
-                setNewOfficeCode('');
-                setNewOfficeDesc('');
-                setNewOfficeActive(true);
-                fetchOffices();
-                setTimeout(() => setSuccessMessage(''), 3000);
-            } else {
-                setErrorMessage(data.message || 'Failed to add office');
+        const fetchOffices = async () => {
+            try {
+                const response = await fetch('/api/offices');
+                const data = await response.json();
+                setOffices(data);
+            } catch (error) {
+                console.error('Error fetching offices:', error);
+                setErrorMessage('Failed to load offices');
             }
-        } catch (error) {
-            setErrorMessage('Error adding office');
-            console.error('Error:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
+        };
 
-    const handleEditOffice = async (officeId) => {
-        if (!editName.trim()) {
-            setErrorMessage('Office name is required');
-            return;
-        }
-
-        setLoading(true);
-        setErrorMessage('');
-        setSuccessMessage('');
-
-        try {
-            const response = await fetch(`/api/offices/${officeId}`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                },
-                body: JSON.stringify({
-                    name: editName,
-                    code: editCode || null,
-                    description: editDesc || null,
-                    is_active: editActive,
-                }),
-            });
-
-            const data = await response.json();
-
-            if (response.ok) {
-                setSuccessMessage('Office updated successfully');
-                setEditingId(null);
-                fetchOffices();
-                setTimeout(() => setSuccessMessage(''), 3000);
-            } else {
-                setErrorMessage(data.message || 'Failed to update office');
+        const handleAddOffice = async (e) => {
+            e.preventDefault();
+            if (!newOfficeName.trim()) {
+                setErrorMessage('Office name is required');
+                return;
             }
-        } catch (error) {
-            setErrorMessage('Error updating office');
-            console.error('Error:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleDeleteOffice = async (officeId) => {
-        if (!confirm('Are you sure you want to delete this office?')) {
-            return;
-        }
-
-        setLoading(true);
-        setErrorMessage('');
-        setSuccessMessage('');
-
-        try {
-            const response = await fetch(`/api/offices/${officeId}`, {
-                method: 'DELETE',
-                headers: {
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                },
-            });
-
-            const data = await response.json();
-
-            if (response.ok) {
-                setSuccessMessage('Office deleted successfully');
-                fetchOffices();
-                setTimeout(() => setSuccessMessage(''), 3000);
-            } else {
-                setErrorMessage(data.message || 'Failed to delete office');
+            setLoading(true);
+            setErrorMessage('');
+            setSuccessMessage('');
+            try {
+                const response = await fetch('/api/offices', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    },
+                    body: JSON.stringify({
+                        name: newOfficeName,
+                        code: newOfficeCode || null,
+                        description: newOfficeDesc || null,
+                        is_active: newOfficeActive,
+                    }),
+                });
+                const data = await response.json();
+                if (response.ok) {
+                    setSuccessMessage('Office added successfully');
+                    setNewOfficeName('');
+                    setNewOfficeCode('');
+                    setNewOfficeDesc('');
+                    setNewOfficeActive(true);
+                    fetchOffices();
+                    setTimeout(() => setSuccessMessage(''), 3000);
+                } else {
+                    setErrorMessage(data.message || 'Failed to add office');
+                }
+            } catch (error) {
+                setErrorMessage('Error adding office');
+                console.error('Error:', error);
+            } finally {
+                setLoading(false);
             }
-        } catch (error) {
-            setErrorMessage('Error deleting office');
-            console.error('Error:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
+        };
 
-    const startEditing = (office) => {
-        setEditingId(office.id);
-        setEditName(office.name);
-        setEditCode(office.code || '');
-        setEditDesc(office.description || '');
-        setEditActive(office.is_active);
-    };
+        const handleEditOffice = async (officeId) => {
+            if (!editName.trim()) {
+                setErrorMessage('Office name is required');
+                return;
+            }
+            setLoading(true);
+            setErrorMessage('');
+            setSuccessMessage('');
+            try {
+                const response = await fetch(`/api/offices/${officeId}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    },
+                    body: JSON.stringify({
+                        name: editName,
+                        code: editCode || null,
+                        description: editDesc || null,
+                        is_active: editActive,
+                    }),
+                });
+                const data = await response.json();
+                if (response.ok) {
+                    setSuccessMessage('Office updated successfully');
+                    setEditingId(null);
+                    fetchOffices();
+                    setTimeout(() => setSuccessMessage(''), 3000);
+                } else {/* Lines 131-132 omitted */}
+            } catch (error) {
+                setErrorMessage('Error updating office');
+                console.error('Error:', error);
+            } finally {
+                setLoading(false);
+            }
+        };
 
-    return (
-        <div className="min-h-screen bg-[#091538]" style={{ fontFamily: "'Montserrat', sans-serif" }}>
-            <Head title="Manage Offices" />
+        const handleDeleteOffice = async (officeId) => {
+            if (!confirm('Are you sure you want to delete this office?')) {
+                return;
+            }
+            setLoading(true);
+            setErrorMessage('');
+            setSuccessMessage('');
+            try {
+                const response = await fetch(`/api/offices/${officeId}`, {
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    },
+                });
+                const data = await response.json();
+                if (response.ok) {/* Lines 161-164 omitted */} else {/* Lines 165-166 omitted */}
+            } catch (error) {
+                setErrorMessage('Error deleting office');
+                console.error('Error:', error);
+            } finally {
+                setLoading(false);
+            }
+        };
 
-            <Header
-                user={admin}
-                role="admin"
-                accountLabel="Admin Account"
-            />
+        const startEditing = (office) => {
+            setEditingId(office.id);
+            setEditName(office.name);
+            setEditCode(office.code || '');
+            setEditDesc(office.description || '');
+            setEditActive(office.is_active);
+        };
 
-            <main className="w-full px-10 py-10">
-                <a href="/admin/dashboard" className="flex items-center gap-1 text-sm text-gray-300 hover:text-blue-400 mb-6 transition-colors">
-                    <ArrowLeft className="w-4 h-4" />
-                    <span>Back to Admin Dashboard</span>
-                </a>
-                <div className="mb-8 text-center">
-                    <h2 className="text-3xl font-black text-white">Manage Offices</h2>
-                    <p className="text-gray-300 mt-2">Add, edit, and manage organizational offices/divisions</p>
+        // Modal card layout (like ManageDesignations)
+        return (
+            <section className="bg-white rounded-[1.25rem] shadow-2xl overflow-hidden border border-white animate-in fade-in slide-in-from-bottom-10 duration-700 w-full max-w-[1550px] mx-auto">
+                <div className="bg-white px-10 py-6 flex justify-between items-center border-b border-gray-100">
+                    <h3 className="text-[#091538] font-black uppercase text-[15px] tracking-[0.3em]">MANAGE OFFICES</h3>
+                    {onClose && (
+                        <button
+                            className="text-gray-400 hover:text-[#091538] px-4 py-2 rounded-full text-[13px] font-black uppercase tracking-widest transition-all"
+                            style={{ background: 'transparent', border: 'none' }}
+                            onClick={e => { e.preventDefault(); onClose(); }}
+                        >
+                            Close ✕
+                        </button>
+                    )}
                 </div>
-
-                {successMessage && (
-                    <div className="mb-6 p-4 bg-green-200 text-black rounded-lg font-semibold">
-                        {successMessage}
-                    </div>
-                )}
-
-                {errorMessage && (
-                    <div className="mb-6 p-4 bg-red-500 text-white rounded-lg font-semibold">
-                        {errorMessage}
-                    </div>
-                )}
-
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 p-8">
                     {/* Add New Office Form */}
                     <div className="lg:col-span-1">
                         <div className="bg-white rounded-2xl shadow-lg p-6">
@@ -266,12 +233,10 @@ export default function ManageOffices({ admin, offices: initialOffices }) {
                             </form>
                         </div>
                     </div>
-
                     {/* Offices Table */}
                     <div className="lg:col-span-2">
                         <div className="bg-white rounded-2xl shadow-lg p-6">
                             <h3 className="text-xl font-black text-[#091538] mb-6">All Offices ({offices.length})</h3>
-                            
                             {offices.length === 0 ? (
                                 <p className="text-gray-500 text-center py-8">No offices added yet</p>
                             ) : (
@@ -376,6 +341,12 @@ export default function ManageOffices({ admin, offices: initialOffices }) {
                                                         ) : (
                                                             <div className="flex gap-2 justify-center">
                                                                 <button
+                                                                    onClick={() => handleViewOffice(office)}
+                                                                    className="bg-gray-700 text-white px-3 py-1 rounded-lg text-xs font-semibold hover:bg-gray-900 transition"
+                                                                >
+                                                                    View
+                                                                </button>
+                                                                <button
                                                                     onClick={() => startEditing(office)}
                                                                     disabled={loading}
                                                                     className="bg-blue-600 text-white px-3 py-1 rounded-lg text-xs font-semibold hover:bg-blue-700 disabled:opacity-50 transition"
@@ -392,6 +363,47 @@ export default function ManageOffices({ admin, offices: initialOffices }) {
                                                             </div>
                                                         )}
                                                     </td>
+                                                    {/* View Modal */}
+                                                    {viewModalOpen && viewOffice && (
+                                                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
+                                                            <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md relative animate-fadeIn">
+                                                                <button
+                                                                    onClick={() => setViewModalOpen(false)}
+                                                                    className="absolute top-3 right-3 text-gray-500 hover:text-gray-900 text-xl font-bold"
+                                                                    aria-label="Close"
+                                                                >
+                                                                    &times;
+                                                                </button>
+                                                                <h2 className="text-2xl font-black text-[#091538] mb-4">Office Details</h2>
+                                                                <div className="mb-2">
+                                                                    <span className="font-semibold text-gray-700">Name:</span>
+                                                                    <span className="ml-2 text-[#091538]">{viewOffice.name}</span>
+                                                                </div>
+                                                                <div className="mb-2">
+                                                                    <span className="font-semibold text-gray-700">Code:</span>
+                                                                    <span className="ml-2 text-gray-800">{viewOffice.code || '-'}</span>
+                                                                </div>
+                                                                <div className="mb-2">
+                                                                    <span className="font-semibold text-gray-700">Description:</span>
+                                                                    <span className="ml-2 text-gray-800">{viewOffice.description || '-'}</span>
+                                                                </div>
+                                                                <div className="mb-2">
+                                                                    <span className="font-semibold text-gray-700">Status:</span>
+                                                                    <span className={`ml-2 px-3 py-1 rounded-full text-xs font-semibold ${viewOffice.is_active ? 'bg-green-100 text-green-800' : 'bg-gray-200 text-gray-600'}`}>
+                                                                        {viewOffice.is_active ? 'Active' : 'Inactive'}
+                                                                    </span>
+                                                                </div>
+                                                                <div className="flex justify-end mt-6">
+                                                                    <button
+                                                                        onClick={() => setViewModalOpen(false)}
+                                                                        className="bg-[#091538] text-white px-4 py-2 rounded-lg font-semibold hover:opacity-90 transition"
+                                                                    >
+                                                                        Close
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -401,7 +413,6 @@ export default function ManageOffices({ admin, offices: initialOffices }) {
                         </div>
                     </div>
                 </div>
-            </main>
-        </div>
-    );
+            </section>
+        );
 }

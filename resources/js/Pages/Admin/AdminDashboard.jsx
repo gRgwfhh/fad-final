@@ -3,6 +3,7 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import Header from '../../Components/Header';
 import { BarChart2, User } from 'lucide-react';
 import ManageDesignationsCard from './ManageDesignations';
+import Offices from './Offices';
 
 export default function AdminDashboard() {
     const { admin, statistics = {}, auditLogs = [], pendingRequests = [], completedRequests = [], archivedRequests = [] } = usePage().props;
@@ -24,7 +25,14 @@ export default function AdminDashboard() {
     // Helper to switch tabs and reset page
     const handleTabChange = (tab) => {
         setActiveTab(tab);
+        setActiveView(null); // Only one card/tab active at a time
         setCurrentPage(1);
+    };
+
+    // Handler for modular card activation
+    const handleActivateView = (view) => {
+        setActiveView(view);
+        setActiveTab(null); // Only one card/tab active at a time
     };
 
     // Pagination logic
@@ -193,11 +201,16 @@ export default function AdminDashboard() {
                             <button className="min-w-[260px] px-12 py-4 rounded-full font-black text-[15px] tracking-widest uppercase border-2 border-white bg-[#091538] text-white hover:bg-[#15244d] transition-all focus:outline-none">ACCOUNTS</button>
                             <button
                                 className="min-w-[260px] px-12 py-4 rounded-full font-black text-[15px] tracking-widest uppercase border-2 border-white bg-[#091538] text-white hover:bg-[#15244d] transition-all focus:outline-none"
-                                onClick={() => setActiveView('manage_designations')}
+                                onClick={() => handleActivateView('manage_designations')}
                             >
                                 MANAGE DESIGNATIONS
                             </button>
-                            <button className="min-w-[260px] px-12 py-4 rounded-full font-black text-[15px] tracking-widest uppercase border-2 border-white bg-[#091538] text-white hover:bg-[#15244d] transition-all focus:outline-none">MANAGE OFFICES</button>
+                            <button
+                                className="min-w-[260px] px-12 py-4 rounded-full font-black text-[15px] tracking-widest uppercase border-2 border-white bg-[#091538] text-white hover:bg-[#15244d] transition-all focus:outline-none"
+                                onClick={() => handleActivateView('manage_offices')}
+                            >
+                                MANAGE OFFICES
+                            </button>
                         </div>
                     </div>
                 </section>
@@ -225,12 +238,14 @@ export default function AdminDashboard() {
                 </section>
 
                 {/* SECTION 3: DATA TABLE OR MANAGE DESIGNATIONS CARD */}
-                <div className="w-full max-w-6xl mx-auto">
+                <div className="w-full">
                     {activeView === 'manage_designations' ? (
                         <ManageDesignationsCard admin={admin} onClose={() => setActiveView(null)} />
+                    ) : activeView === 'manage_offices' ? (
+                        <Offices admin={admin} onClose={() => setActiveView(null)} />
                     ) : (
                         activeTab && (
-                            <section className="bg-white rounded-[1.25rem] shadow-2xl overflow-hidden border border-white animate-in fade-in slide-in-from-bottom-10 duration-700">
+                            <section className="bg-white rounded-[1.25rem] shadow-2xl overflow-hidden border border-white animate-in fade-in slide-in-from-bottom-10 duration-700 w-full">
                                 <div className="bg-white px-10 py-6 flex justify-between items-center border-b border-gray-100">
                                     <h3 className="text-[#091538] font-black uppercase text-[15px] tracking-[0.3em]">
                                         {activeTab.replace('_', ' ')} DATA VIEW
