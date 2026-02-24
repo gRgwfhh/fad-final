@@ -45,6 +45,7 @@ Route::get('/employee/human-resources/request', [CustomAuthController::class, 'e
 Route::get('/employee/procurement/request', [CustomAuthController::class, 'employeeProcurementRequest'])->name('employee.procurement.request');
 Route::get('/employee/supplies/request', [CustomAuthController::class, 'employeeSuppliesRequest'])->name('employee.supplies.request');
 Route::get('/employee/budget/request', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request');
+Route::get('/employee/budget/request/{requestId?}', [CustomAuthController::class, 'employeeBudgetRequest']);
 Route::get('/employee/budget/request/{requestId?}', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request.detail');
 Route::get('/employee/accounting/request', [CustomAuthController::class, 'employeeAccountingRequest'])->name('employee.accounting.request');
 
@@ -141,6 +142,11 @@ Route::get('/head/budget/liquidations', [App\Http\Controllers\BudgetController::
 Route::post('/accounting/submit', [App\Http\Controllers\AccountingController::class, 'submitRequest'])->name('accounting.submit');
 Route::post('/accounting/approve', [App\Http\Controllers\AccountingController::class, 'approveRequest'])->name('accounting.approve');
 Route::post('/accounting/reject', [App\Http\Controllers\AccountingController::class, 'rejectRequest'])->name('accounting.reject');
+
+// Route for Accounting Head Request Page
+Route::get('/accounting-head/requests', function () {
+    return Inertia::render('AccountingHeadRequestPage');
+})->name('accounting.head.requests');
 
 // Dashboard - Protected by 'auth' middleware
 Route::get('/dashboard', function () {

@@ -42,6 +42,30 @@ class AccountingController extends Controller
                     'updated_at' => now(),
                 ]);
 
+                // Notify the head of accounting specifically for COAF
+                if ($documentType === 'coaf') {
+                    $headOfAccounting = DB::table('heads')
+                        ->where('department', 'Accounting')
+                        ->first();
+
+                    if ($headOfAccounting) {
+                        DB::table('notifications')->insert([
+                            'recipient_role' => 'head',
+                            'recipient_id' => $headOfAccounting->id,
+                            'type' => 'accounting_document',
+                            'title' => 'New COAF Submitted',
+                            'message' => 'A new Certificate of Availability of Funds has been submitted.',
+                            'related_request_id' => $document_id,
+                            'is_read' => false,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                    } else {
+                        // Log or handle the case where no head of accounting is found
+                        \Log::warning('No head of accounting found for COAF notification.');
+                    }
+                }
+
                 $successMessage = 'Certificate of Availability of Funds submitted successfully!';
             } else {
                 // Validate CNPCA data

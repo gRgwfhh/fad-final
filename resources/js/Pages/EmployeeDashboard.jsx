@@ -1,3 +1,24 @@
+import React, { useState, useEffect } from 'react'; // Added useEffect import
+import { Head, Link } from '@inertiajs/react';
+import Header from '../Components/Header';
+import axios from 'axios';
+
+export default function EmployeeDashboard({ employee, status, unreadNotifications = 0 }) {
+    const [coafRequests, setCoafRequests] = useState([]);
+    const [filter, setFilter] = useState('pending');
+
+    useEffect(() => {
+        const fetchCoafRequests = async () => {
+            try {
+                // Ensure this route exists in your web.php/api.php
+                const response = await axios.get(`/api/accounting/coaf-requests?status=${filter}`);
+                setCoafRequests(response.data);
+            } catch (error) {
+                console.error('Error fetching COAF requests:', error);
+            }
+        };
+        fetchCoafRequests();
+    }, [filter]);
 import React, { useState, useEffect, useRef } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import Header from '../Components/Header';
@@ -267,17 +288,42 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
     const sortedPending = sortRequestsDesc(requests.pending);
 
     return (
-        <div className="bg-white min-h-screen">
-            <div className="bg-[#091538] min-h-screen text-gray-900" style={{ fontFamily: "'Montserrat', sans-serif" }}>
-                <Head title="Employee Dashboard" />
+        <div className="bg-[#091538] min-h-screen" style={{ fontFamily: "'Montserrat', sans-serif" }}>
+            <Head title="Employee Dashboard" />
 
-                <Header
-                    user={employee}
-                    role="employee"
-                    accountLabel="Employee Account"
-                    unreadNotifications={unreadNotifications}
-                />
+            <Header
+                user={employee}
+                role="employee"
+                accountLabel="Employee Account"
+                unreadNotifications={unreadNotifications}
+            />
 
+            <main className="w-full pt-32 pb-12 px-8">
+                {/* 6-Grid Menu - Following your image layout identically */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-24 gap-y-12 place-items-center max-w-7xl mx-auto">
+                    {[
+                        { label: 'Human Resources', href: '/employee/human-resources/request' },
+                        { label: 'Budget', href: '/employee/budget/request' },
+                        { label: 'Supplies', href: '/employee/supplies/request' },
+                        { label: 'Accounting', href: '/employee/accounting/request' },
+                        { label: 'Records', href: '/employee/review-log' },
+                        { label: 'Procurement', href: '/employee/procurement/request' },
+                    ].map((item, idx) => (
+                        <Link
+                            key={idx}
+                            href={item.href}
+                            className="w-full max-w-[450px] h-[130px] bg-white rounded-[25px] shadow-2xl flex items-center justify-center transition-all hover:scale-[1.02] active:scale-95 border-none"
+                        >
+                            <span className="font-black text-[#091538] text-2xl uppercase tracking-tighter">
+                                {item.label}
+                            </span>
+                        </Link>
+                    ))}
+                </div>
+
+                {/* Removed COAF Requests Section */}
+                {/* Removed the dynamic data table and filter buttons */}
+            </main>
                 <main className="w-full mt-20 px-8 pt-0 pb-2">
                     {/* VIEW Button - Hidden when toggle is open */}
                     {!showRequestToggle && (
