@@ -1,24 +1,3 @@
-import React, { useState, useEffect } from 'react'; // Added useEffect import
-import { Head, Link } from '@inertiajs/react';
-import Header from '../Components/Header';
-import axios from 'axios';
-
-export default function EmployeeDashboard({ employee, status, unreadNotifications = 0 }) {
-    const [coafRequests, setCoafRequests] = useState([]);
-    const [filter, setFilter] = useState('pending');
-
-    useEffect(() => {
-        const fetchCoafRequests = async () => {
-            try {
-                // Ensure this route exists in your web.php/api.php
-                const response = await axios.get(`/api/accounting/coaf-requests?status=${filter}`);
-                setCoafRequests(response.data);
-            } catch (error) {
-                console.error('Error fetching COAF requests:', error);
-            }
-        };
-        fetchCoafRequests();
-    }, [filter]);
 import React, { useState, useEffect, useRef } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import Header from '../Components/Header';
@@ -37,7 +16,21 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
     const documentRef = useRef(null);
     
     // Helper to determine if request is PCV
-    const isPcvRequest = (req) => req?.form_type === 'Budget PCV' || req?.requestType === 'pcv';
+    const isPcvRequest = (req) => {
+    if (!req) return false;
+    const formType = (req.form_type || '').toLowerCase();
+    const title = (req.title || '').toLowerCase();
+    const type = (req.requestType || '').toLowerCase();
+
+    return (
+        formType.includes('pcv') ||
+        formType.includes('petty') ||
+        title.includes('pcv') ||
+        title.includes('petty') ||
+        type === 'pcv'
+    );
+};
+    
 
     // Helper to determine if request is RIS
     const isRisRequest = (req) => req?.form_type === 'Supplies Request' || req?.title?.toLowerCase().includes('ris') || req?.requestType === 'ris';
@@ -287,43 +280,24 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
     const sortedRejected = sortRequestsDesc(requests.rejected);
     const sortedPending = sortRequestsDesc(requests.pending);
 
+    // Define the handlePendingRequestClick function
+    const handlePendingRequestClick = (request) => {
+        setSelectedRequest({ ...request, requestType: 'pending' });
+        setShowModal(true);
+    };
+
     return (
-        <div className="bg-[#091538] min-h-screen" style={{ fontFamily: "'Montserrat', sans-serif" }}>
-            <Head title="Employee Dashboard" />
+        <div className="bg-white min-h-screen">
+            <div className="bg-[#091538] min-h-screen text-gray-900" style={{ fontFamily: "'Montserrat', sans-serif" }}>
+                <Head title="Employee Dashboard" />
 
-            <Header
-                user={employee}
-                role="employee"
-                accountLabel="Employee Account"
-                unreadNotifications={unreadNotifications}
-            />
+                <Header
+                    user={employee}
+                    role="employee"
+                    accountLabel="Employee Account"
+                    unreadNotifications={unreadNotifications}
+                />
 
-            <main className="w-full pt-32 pb-12 px-8">
-                {/* 6-Grid Menu - Following your image layout identically */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-24 gap-y-12 place-items-center max-w-7xl mx-auto">
-                    {[
-                        { label: 'Human Resources', href: '/employee/human-resources/request' },
-                        { label: 'Budget', href: '/employee/budget/request' },
-                        { label: 'Supplies', href: '/employee/supplies/request' },
-                        { label: 'Accounting', href: '/employee/accounting/request' },
-                        { label: 'Records', href: '/employee/review-log' },
-                        { label: 'Procurement', href: '/employee/procurement/request' },
-                    ].map((item, idx) => (
-                        <Link
-                            key={idx}
-                            href={item.href}
-                            className="w-full max-w-[450px] h-[130px] bg-white rounded-[25px] shadow-2xl flex items-center justify-center transition-all hover:scale-[1.02] active:scale-95 border-none"
-                        >
-                            <span className="font-black text-[#091538] text-2xl uppercase tracking-tighter">
-                                {item.label}
-                            </span>
-                        </Link>
-                    ))}
-                </div>
-
-                {/* Removed COAF Requests Section */}
-                {/* Removed the dynamic data table and filter buttons */}
-            </main>
                 <main className="w-full mt-20 px-8 pt-0 pb-2">
                     {/* VIEW Button - Hidden when toggle is open */}
                     {!showRequestToggle && (
@@ -426,23 +400,31 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                                     <div
                                                         key={req.id}
                                                         onClick={() => handleViewApprovedRequest(req)}
-                                                        className="p-3 bg-gray-50 rounded-lg border-l-4 border-green-500 hover:bg-gray-100 transition-colors cursor-pointer"
+                                                        className={`p-3 bg-gray-50 rounded-lg border-l-4 hover:bg-gray-100 transition-colors cursor-pointer ${
+    isPcvRequest(req)
+        ? 'border-blue-500'
+        : req.form_type === 'HR Request'
+            ? 'border-purple-500'
+            : req.form_type === 'RIS Request'
+                ? 'border-orange-500'
+                : 'border-yellow-500'
+}`}
                                                     >
                                                         <div className="flex items-center justify-between mb-1">
                                                             <p className="text-sm font-semibold text-[#091538]">
                                                                 {req.title}
                                                             </p>
                                                             <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                                                                isPcvRequest(req)
-                                                                    ? 'bg-green-100 text-green-700'
-                                                                    : req.form_type === 'HR Request'
-                                                                        ? 'bg-purple-100 text-purple-700'
-                                                                        : req.form_type === 'RIS Request'
-                                                                            ? 'bg-orange-100 text-orange-700'
-                                                                            : 'bg-gray-200 text-gray-500'
-                                                            }`}>
-                                                                {isPcvRequest(req) ? 'PCV' : req.form_type === 'HR Request' ? 'HR' : req.form_type === 'RIS Request' ? 'RIS' : req.form_type}
-                                                            </span>
+    isPcvRequest(req)
+        ? 'bg-blue-100 text-blue-700'
+        : req.form_type === 'HR Request'
+            ? 'bg-purple-100 text-purple-700'
+            : req.form_type === 'RIS Request'
+                ? 'bg-orange-100 text-orange-700'
+                : 'bg-gray-200 text-gray-500'
+}`}>
+    {isPcvRequest(req) ? 'PCV' : req.form_type === 'HR Request' ? 'HR' : req.form_type === 'RIS Request' ? 'RIS' : req.form_type}
+</span>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
                                                             {req.form_type}
@@ -475,23 +457,31 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                                     <div
                                                         key={req.id}
                                                         onClick={() => handleRequestClick(req, 'rejected')}
-                                                        className="p-3 bg-gray-50 rounded-lg border-l-4 border-red-500 hover:bg-gray-100 transition-colors cursor-pointer"
+                                                        className={`p-3 bg-gray-50 rounded-lg border-l-4 hover:bg-gray-100 transition-colors cursor-pointer ${
+    isPcvRequest(req)
+        ? 'border-blue-500'
+        : req.form_type === 'HR Request'
+            ? 'border-purple-500'
+            : req.form_type === 'RIS Request'
+                ? 'border-orange-500'
+                : 'border-yellow-500'
+}`}
                                                     >
                                                         <div className="flex items-center justify-between mb-1">
                                                             <p className="text-sm font-semibold text-[#091538]">
                                                                 {req.title}
                                                             </p>
                                                             <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                                                                isPcvRequest(req)
-                                                                    ? 'bg-blue-100 text-blue-700'
-                                                                    : req.form_type === 'HR Request'
-                                                                        ? 'bg-purple-100 text-purple-700'
-                                                                        : req.form_type === 'RIS Request'
-                                                                            ? 'bg-orange-100 text-orange-700'
-                                                                            : 'bg-gray-200 text-gray-500'
-                                                            }`}>
-                                                                {isPcvRequest(req) ? 'PCV' : req.form_type === 'HR Request' ? 'HR' : req.form_type === 'RIS Request' ? 'RIS' : req.form_type}
-                                                            </span>
+    isPcvRequest(req)
+        ? 'bg-blue-100 text-blue-700'
+        : req.form_type === 'HR Request'
+            ? 'bg-purple-100 text-purple-700'
+            : req.form_type === 'RIS Request'
+                ? 'bg-orange-100 text-orange-700'
+                : 'bg-gray-200 text-gray-500'
+}`}>
+    {isPcvRequest(req) ? 'PCV' : req.form_type === 'HR Request' ? 'HR' : req.form_type === 'RIS Request' ? 'RIS' : req.form_type}
+</span>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
                                                             {req.form_type}
@@ -523,29 +513,37 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                                 sortedPending.map((req) => (
                                                     <div
                                                         key={req.id}
-                                                        onClick={() => handleRequestClick(req, 'pending')}
-                                                        className="p-3 bg-gray-50 rounded-lg border-l-4 border-yellow-500 hover:bg-gray-100 transition-colors cursor-pointer"
+                                                        onClick={() => handlePendingRequestClick(req)}
+                                                        className={`p-3 bg-gray-50 rounded-lg border-l-4 hover:bg-gray-100 transition-colors cursor-pointer ${
+                isPcvRequest(req)
+                    ? 'border-blue-500'
+                    : req.form_type === 'HR Request'
+                        ? 'border-purple-500'
+                        : req.form_type === 'RIS Request'
+                            ? 'border-orange-500'
+                            : 'border-yellow-500'
+            }`}
                                                     >
                                                         <div className="flex items-center justify-between mb-1">
                                                             <p className="text-sm font-semibold text-[#091538]">
                                                                 {req.title}
                                                             </p>
                                                             <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                                                                isPcvRequest(req)
-                                                                    ? 'bg-blue-100 text-blue-700'
-                                                                    : req.form_type === 'HR Request'
-                                                                        ? 'bg-purple-100 text-purple-700'
-                                                                        : req.form_type === 'RIS Request'
-                                                                            ? 'bg-orange-100 text-orange-700'
-                                                                            : 'bg-gray-200 text-gray-500'
-                                                            }`}>
-                                                                {isPcvRequest(req) ? 'PCV' : req.form_type === 'HR Request' ? 'HR' : req.form_type === 'RIS Request' ? 'RIS' : req.form_type}
+                isPcvRequest(req)
+                    ? 'bg-blue-100 text-blue-700'
+                    : req.form_type === 'HR Request'
+                        ? 'bg-purple-100 text-purple-700'
+                        : req.form_type === 'RIS Request'
+                            ? 'bg-orange-100 text-orange-700'
+                            : 'bg-gray-200 text-gray-500'
+            }`}>
+                                                                { req.form_type === 'HR Request' ? 'HR' : req.form_type === 'PCV Request' ? 'PCV' : req.form_type === 'RIS Request' ? 'RIS' : req.form_type}
                                                             </span>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
                                                             {req.form_type}
                                                         </p>
-</div>
+                                                    </div>
                                                 ))
                                             ) : (
                                                 <p className="text-sm text-gray-500 italic text-center py-3">
@@ -578,7 +576,7 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                     <span className="text-lg font-bold text-gray-600 mb-2">Loading request data...</span>
                                     <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-gray-700"></div>
                                 </div>
-                            ) : selectedRequest.requestType === 'approved' && (
+                            ) : (
                                 <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full overflow-y-auto max-h-[95vh]">
                                     {/* Header Bar */}
                                     <div className="bg-[#091538] text-white px-8 py-4 flex justify-between items-center rounded-t-2xl">
@@ -594,134 +592,11 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                         </button>
                                     </div>
                                     <div className="p-8 bg-gray-50" ref={documentRef}>
-                                        <div className="flex justify-between items-start mb-2">
-                                            <div className="flex gap-2">
-                                                <img src="/images/tnf.png" alt="Logo 1" className="h-14 w-14 object-contain" />
-                                                <img src="/images/bp.png" alt="Logo 2" className="h-12 w-12 object-contain" />
-                                            </div>
-                                            <div className="text-right" style={{ fontSize: '12px' }}>
-                                                <div className="font-bold">{selectedRequest.request_code}</div>
-                                                <div>Date: <span style={{ borderBottom: '1px solid #000', minWidth: '80px', paddingLeft: 8, paddingRight: 8 }}>{selectedRequest.form_data?.date || selectedRequest.date}</span></div>
-                                            </div>
-                                        </div>
-                                        <div className="text-center mb-2">
-                                            <h3 className="font-bold text-lg">DOCUMENT REQUEST FORM</h3>
-                                        </div>
-                                        <div className="mb-2" style={{ fontSize: '12px', lineHeight: '1.3' }}>
-                                            <div>Human Resource Management Office</div>
-                                            <div>Finance and Administrative Division</div>
-                                            <div>Department of Migrant Workers</div>
-                                            <div>Regional Office 10</div>
-                                        </div>
-                                        <div className="mb-2">
-                                            <div className="font-bold text-xs mb-1">May I request for issuance of:</div>
-                                            <div className="ml-6 space-y-1">
-                                                {[{key:'serviceRecord',label:'Service Record'},{key:'certificateOfEmployment',label:'Certificate of Employment'},{key:'certificateOfLeaveWithoutPay',label:'Certificate of Leave without Pay'},{key:'certificateOfLeaveCredits',label:'Certificate of Leave Credits'},{key:'clearanceCertificate',label:'Duly Accomplished Office Clearance Certificate Form'}].map(item => (
-                                                    <label key={item.key} className="flex items-center gap-2 text-xs">
-                                                        <input type="checkbox" checked={!!selectedRequest.form_data?.documents?.[item.key]} readOnly className="accent-blue-600 w-4 h-4" />
-                                                        <span>{item.label}</span>
-                                                    </label>
-                                                ))}
-                                                <label className="flex items-center gap-2 text-xs">
-                                                    <input type="checkbox" checked={!!selectedRequest.form_data?.documents?.othersSpecify} readOnly className="accent-blue-600 w-4 h-4" />
-                                                    <span>Others (please specify): <span className="underline ml-2">{selectedRequest.form_data?.documents?.othersSpecify || ''}</span></span>
-                                                </label>
-                                            </div>
-                                        </div>
-                                        <div className="mb-2 flex items-center text-xs">
-                                            <span className="font-bold mr-2">Purpose:</span>
-                                            <span className="flex-1 border-b border-black ml-2">{selectedRequest.form_data?.purpose || ''}</span>
-                                        </div>
-                                        <div className="mb-2">
-                                            <div className="font-bold text-xs mb-1">Additional Information (if requested):</div>
-                                            <div className="ml-6 space-y-1">
-                                                <label className="flex items-center gap-2 text-xs">
-                                                    <input type="checkbox" checked={!!selectedRequest.form_data?.additionalInfo?.salaryCost} readOnly className="accent-blue-600 w-4 h-4" />
-                                                    <span>Salary/Cost of Service</span>
-                                                </label>
-                                                <label className="flex items-center gap-2 text-xs">
-                                                    <input type="checkbox" checked={!!selectedRequest.form_data?.additionalInfo?.serviceGaps} readOnly className="accent-blue-600 w-4 h-4" />
-                                                    <span>Service/Contract Gaps (if any)</span>
-                                                </label>
-                                                <label className="flex items-center gap-2 text-xs">
-                                                    <input type="checkbox" checked={!!selectedRequest.form_data?.additionalInfo?.othersSpecify} readOnly className="accent-blue-600 w-4 h-4" />
-                                                    <span>Others (please specify): <span className="underline ml-2">{selectedRequest.form_data?.additionalInfo?.othersSpecify || ''}</span></span>
-                                                </label>
-                                            </div>
-                                        </div>
-                                        <div className="mb-2 flex items-center text-xs">
-                                            <span className="font-bold mr-2">Contact no.:</span>
-                                            <span className="border-b border-black px-2 inline-block min-w-[120px] ml-1">{selectedRequest.form_data?.contactNo || ''}</span>
-                                            <span className="flex-1"></span>
-                                            <span className="font-bold ml-8">
-                                                {selectedRequest.form_data?.signatureName
-                                                    || [selectedRequest.form_data?.firstName, selectedRequest.form_data?.middleName, selectedRequest.form_data?.familyName].filter(Boolean).join(' ')
-                                                    || [selectedRequest.first_name, selectedRequest.last_name].filter(Boolean).join(' ')
-                                                }
-                                            </span>
-                                            <span className="ml-2 text-xs">Signature over Printed Name</span>
-                                        </div>
-                                        <div className="border-b border-black my-2"></div>
-                                        <div className="mb-2 text-xs font-bold text-center">PLEASE FILL-OUT COMPLETELY FOR VALIDATION PURPOSES.</div>
-                                        <div className="flex gap-2 mb-2">
-                                            <div className="flex-1 text-center">
-                                                <div className="border-b border-black px-2">{selectedRequest.form_data?.firstName ?? ''}</div>
-                                                <div className="text-[10px]">(FIRST NAME)</div>
-                                            </div>
-                                            <div className="flex-1 text-center">
-                                                <div className="border-b border-black px-2">{selectedRequest.form_data?.middleName ?? ''}</div>
-                                                <div className="text-[10px]">(MIDDLE NAME)</div>
-                                            </div>
-                                            <div className="flex-1 text-center">
-                                                <div className="border-b border-black px-2">{selectedRequest.form_data?.familyName ?? ''}</div>
-                                                <div className="text-[10px]">(FAMILY NAME)</div>
-                                            </div>
-                                        </div>
-                                        <div className="flex gap-2 mb-2 text-xs">
-                                            <div className="flex-1">DATE OF BIRTH: <span className="border-b border-black px-2 ml-1">{selectedRequest.form_data?.dateOfBirth ?? ''}</span></div>
-                                            <div className="flex-1">PLACE OF BIRTH: <span className="border-b border-black px-2 ml-1">{selectedRequest.form_data?.placeOfBirth ?? ''}</span></div>
-                                        </div>
-                                        <div className="mb-2 text-xs">EMAIL ADDRESS: <span className="border-b border-black px-2 ml-1">{selectedRequest.form_data?.emailAddress ?? ''}</span></div>
-                                    </div>
-                                    <div className="bg-white px-8 py-6 border-t border-gray-200 flex flex-col gap-3">
-                                        <div className="flex gap-4">
-                                            <button
-                                                type="button"
-                                                onClick={handlePrintPdf}
-                                                className="flex-1 bg-gray-600 text-white font-black py-3 rounded-lg hover:bg-gray-700 transition-all uppercase tracking-widest text-sm"
-                                                disabled={pdfLoading}
-                                            >
-                                                {pdfLoading ? 'Preparing...' : 'Print PDF'}
-                                            </button>
-                                            <a
-                                                href={pdfPreviewUrl || '#'}
-                                                download={pdfPreviewUrl ? `request-${selectedRequest.id}.pdf` : undefined}
-                                                className={`flex-1 text-center font-black py-3 rounded-lg uppercase tracking-widest transition-all text-sm ${pdfPreviewUrl ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-green-300 text-white'} ${pdfLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                                onClick={async (e) => {
-                                                    if (pdfLoading) {
-                                                        e.preventDefault();
-                                                        return;
-                                                    }
-                                                    if (!pdfPreviewUrl) {
-                                                        e.preventDefault();
-                                                        const url = await generatePdfPreview();
-                                                        if (url) {
-                                                            const link = document.createElement('a');
-                                                            link.href = url;
-                                                            link.download = `request-${selectedRequest.id}.pdf`;
-                                                            document.body.appendChild(link);
-                                                            link.click();
-                                                            link.remove();
-                                                        }
-                                                    }
-                                                }}
-                                            >
-                                                {pdfLoading ? 'Preparing...' : 'Download PDF'}
-                                            </a>
-                                        </div>
-                                        {!pdfPreviewUrl && (
-                                            <p className="text-xs text-gray-500 text-center">Click Download or Print to generate the PDF.</p>
-                                        )}
+                                        <h3 className="font-bold text-lg text-center mb-4">{selectedRequest.title}</h3>
+                                        <p className="text-sm text-gray-600">Request Type: {selectedRequest.form_type}</p>
+                                        <p className="text-sm text-gray-600">Request Date: {selectedRequest.date}</p>
+                                        <p className="text-sm text-gray-600">Request Code: {selectedRequest.request_code}</p>
+                                        <p className="text-sm text-gray-600">Details: {selectedRequest.form_data?.details || 'No additional details provided.'}</p>
                                     </div>
                                 </div>
                             )}

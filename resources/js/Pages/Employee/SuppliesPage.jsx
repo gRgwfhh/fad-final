@@ -348,7 +348,11 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                 <ArrowLeft className="w-4 h-4" />
                                 <span>Back to Dashboard</span>
                             </button>
-                            <h1 className="text-3xl font-bold text-[#091538] mb-8">Requisition and Issue Slip (RIS)</h1>
+                            <div className="mb-6">
+                        <h2 className="text-3xl font-black italic text-gray-900 mb-1">REQUISISTION AND ISSUE SLIP</h2>
+                                    <p className="text-sm text-black">Supplies Request</p>
+                                    </div>
+                            
 
                             <form onSubmit={handleSubmit}>
                                 {/* RIS Form */}

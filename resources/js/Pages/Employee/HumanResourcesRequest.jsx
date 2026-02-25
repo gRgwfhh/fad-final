@@ -492,8 +492,10 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                             </button>
                             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                                 <div>
-                                    <h2 className="text-2xl font-black text-[#091538]">Human Resources Request</h2>
+                                    <div className="mb-6">
+                        <h2 className="text-3xl font-black italic text-gray-900 mb-1">HUMAN RESOURCES REQUEST</h2>
                                     <p className="text-sm text-gray-500">Document Request Form</p>
+                                    </div>
                                 </div>
                                 <div className="flex items-center gap-3">
                                     <label className="text-sm font-semibold text-gray-700">Date</label>

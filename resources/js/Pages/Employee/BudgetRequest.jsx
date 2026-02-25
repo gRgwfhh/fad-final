@@ -425,8 +425,10 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                             {/* Header Section */}
                             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b-2 border-gray-300 pb-6">
                                 <div>
-                                    <h2 className="text-2xl font-black text-[#091538]">Petty Cash Voucher</h2>
+                                    <div className="mb-6">
+                        <h2 className="text-3xl font-black italic text-gray-900 mb-1">PETTY CASH VOUCHER</h2>
                                     <p className="text-sm text-black">Budget Request</p>
+                                    </div>
                                 </div>
                                 <div className="flex gap-6">
                                     <div>

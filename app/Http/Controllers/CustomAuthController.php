@@ -1055,8 +1055,6 @@ class CustomAuthController extends Controller
         ]);
     }
 
-    // ...existing code...
-
     // Update employee profile
     public function updateEmployeeProfile(Request $request)
     {
@@ -1818,49 +1816,14 @@ class CustomAuthController extends Controller
             return redirect('/login');
         }
 
-        $employeeData = [
-            'id' => $employee->id,
-            'first_name' => $employee->first_name,
-            'last_name' => $employee->last_name,
-            'email' => $employee->email,
-            'profile_image' => $employee->profile_image,
-        ];
-
-        // Get unread notifications count
-        $unreadCount = DB::table('notifications')
-            ->where('recipient_role', 'employee')
-            ->where('recipient_id', $employeeId)
-            ->where('is_read', false)
-            ->count();
-
-        // Try to find in procurement_requests first
+        // Redirect to RFQ creation page for approved PR
         $procurementRequest = DB::table('procurement_requests')
             ->where('id', $requestId)
             ->where('employee_id', $employeeId)
             ->first();
 
         if ($procurementRequest) {
-            $requestData = [
-                'id' => $procurementRequest->id,
-                'title' => $procurementRequest->title ?? 'Purchase Request',
-                'form_type' => 'PR',
-                'type' => 'procurement',
-                'department' => $procurementRequest->department,
-                'status' => $procurementRequest->status,
-                'pr_number' => $procurementRequest->pr_number,
-                'request_date' => $procurementRequest->request_date,
-                'purpose' => $procurementRequest->purpose,
-                'form_data' => $procurementRequest->form_data,
-                'submitted_at' => $procurementRequest->submitted_at,
-                'approved_at' => $procurementRequest->approved_at,
-                'completed_at' => $procurementRequest->completed_at,
-            ];
-
-            return Inertia::render('Employee/ViewApprovedDocument', [
-                'employee' => $employeeData,
-                'unreadNotifications' => $unreadCount,
-                'request' => $requestData,
-            ]);
+            return redirect()->route('rfq.create', ['procurementRequestId' => $requestId]);
         }
 
         // If not found, try general requests table
@@ -1870,30 +1833,9 @@ class CustomAuthController extends Controller
             ->first();
 
         if ($generalRequest) {
-            $requestData = [
-                'id' => $generalRequest->id,
-                'title' => $generalRequest->title,
-                'form_type' => $generalRequest->form_type,
-                'type' => 'general',
-                'department' => $generalRequest->department ?? 'N/A',
-                'status' => $generalRequest->status,
-                'request_code' => $generalRequest->request_code ?? null,
-                'description' => $generalRequest->description,
-                'form_data' => $generalRequest->form_data ?? '{}',
-                'submitted_at' => $generalRequest->submitted_at,
-                'approved_at' => $generalRequest->approved_at ?? null,
-                'completed_at' => $generalRequest->completed_at,
-                'admin_notes' => $generalRequest->admin_notes,
-            ];
-
-            return Inertia::render('Employee/ViewApprovedDocument', [
-                'employee' => $employeeData,
-                'unreadNotifications' => $unreadCount,
-                'request' => $requestData,
-            ]);
+            return redirect('/employee_dashboard')->with('error', 'Document not found.');
         }
 
-        // Request not found or doesn't belong to this employee
         return redirect('/employee_dashboard')->with('error', 'Document not found.');
     }
 
