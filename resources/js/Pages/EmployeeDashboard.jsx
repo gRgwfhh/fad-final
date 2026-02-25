@@ -5,7 +5,7 @@ import { ChevronDown, Check, X, Clock } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
-export default function EmployeeDashboard({ employee, status, unreadNotifications = 0, approvedRequests = [], rejectedRequests = [], pendingRequests = [] }) {
+export default function EmployeeDashboard({ employee, status, unreadNotifications = 0, approvedRequests = [], rejectedRequests = [], pendingRequests = [], liquidatedRequests = [], rfqRequests = [] }) {
     const [showSuccess, setShowSuccess] = useState(status === 'success');
     const [showRequestToggle, setShowRequestToggle] = useState(false);
     const [selectedRequestType, setSelectedRequestType] = useState('pending');
@@ -39,11 +39,15 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
     const [approved, setApproved] = useState(approvedRequests);
     const [rejected, setRejected] = useState(rejectedRequests);
     const [pending, setPending] = useState(pendingRequests);
+    const [liquidated, setLiquidated] = useState(liquidatedRequests);
+    const [rfq, setRfq] = useState(rfqRequests);
 
     const requests = {
         approved: approved,
         rejected: rejected,
         pending: pending,
+        liquidated: liquidated,
+        rfq: rfq,
     };
 
     // Listen for real-time request updates
@@ -279,6 +283,8 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
     const sortedApproved = sortRequestsDesc(requests.approved);
     const sortedRejected = sortRequestsDesc(requests.rejected);
     const sortedPending = sortRequestsDesc(requests.pending);
+    const sortedLiquidated = sortRequestsDesc(requests.liquidated);
+    const sortedRfq = sortRequestsDesc(requests.rfq);
 
     // Define the handlePendingRequestClick function
     const handlePendingRequestClick = (request) => {
@@ -382,6 +388,8 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                         <option value="pending">⏳ Pending</option>
                                         <option value="approved">✓ Approved</option>
                                         <option value="rejected">✗ Rejected</option>
+                                        <option value="liquidation">💧 Liquidation</option>
+                                        <option value="rfq">📄 RFQ</option>
                                     </select>
                                 </div>
 
@@ -548,6 +556,114 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                             ) : (
                                                 <p className="text-sm text-gray-500 italic text-center py-3">
                                                     No pending requests
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {selectedRequestType === 'liquidation' && (
+                                    <div className="bg-white rounded-[20px] shadow-xl overflow-hidden">
+                                        <div className="bg-blue-500 px-5 py-3">
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-white font-bold">💧</span>
+                                                <h3 className="font-bold text-white text-lg">Liquidated Forms</h3>
+                                            </div>
+                                        </div>
+                                        <div className="p-4 space-y-2 h-[480px] overflow-y-auto">
+                                            {sortedLiquidated.length > 0 ? (
+                                                sortedLiquidated.map((req) => (
+                                                    <div
+                                                        key={req.id}
+                                                        onClick={() => handleRequestClick(req, 'liquidation')}
+                                                        className={`p-3 bg-gray-50 rounded-lg border-l-4 hover:bg-gray-100 transition-colors cursor-pointer ${
+                            isPcvRequest(req)
+                                ? 'border-blue-500'
+                                : req.form_type === 'HR Request'
+                                ? 'border-purple-500'
+                                : req.form_type === 'RIS Request'
+                                ? 'border-orange-500'
+                                : 'border-yellow-500'
+                        }`}
+                                                    >
+                                                        <div className="flex items-center justify-between mb-1">
+                                                            <p className="text-sm font-semibold text-[#091538]">
+                                                                {req.title}
+                                                            </p>
+                                                            <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+                                isPcvRequest(req)
+                                    ? 'bg-blue-100 text-blue-700'
+                                    : req.form_type === 'HR Request'
+                                    ? 'bg-purple-100 text-purple-700'
+                                    : req.form_type === 'RIS Request'
+                                    ? 'bg-orange-100 text-orange-700'
+                                    : 'bg-gray-200 text-gray-500'
+                            }`}>
+                                                                {req.form_type}
+                                                            </span>
+                                                        </div>
+                                                        <p className="text-xs text-gray-500 mt-0.5">
+                                                            {req.form_type}
+                                                        </p>
+                                                    </div>
+                                                ))
+                                            ) : (
+                                                <p className="text-sm text-gray-500 italic text-center py-3">
+                                                    No liquidated forms
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {selectedRequestType === 'rfq' && (
+                                    <div className="bg-white rounded-[20px] shadow-xl overflow-hidden">
+                                        <div className="bg-gray-500 px-5 py-3">
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-white font-bold">📄</span>
+                                                <h3 className="font-bold text-white text-lg">RFQ Forms</h3>
+                                            </div>
+                                        </div>
+                                        <div className="p-4 space-y-2 h-[480px] overflow-y-auto">
+                                            {sortedRfq.length > 0 ? (
+                                                sortedRfq.map((req) => (
+                                                    <div
+                                                        key={req.id}
+                                                        onClick={() => handleRequestClick(req, 'rfq')}
+                                                        className={`p-3 bg-gray-50 rounded-lg border-l-4 hover:bg-gray-100 transition-colors cursor-pointer ${
+                            isPcvRequest(req)
+                                ? 'border-blue-500'
+                                : req.form_type === 'HR Request'
+                                ? 'border-purple-500'
+                                : req.form_type === 'RIS Request'
+                                ? 'border-orange-500'
+                                : 'border-yellow-500'
+                        }`}
+                                                    >
+                                                        <div className="flex items-center justify-between mb-1">
+                                                            <p className="text-sm font-semibold text-[#091538]">
+                                                                {req.title}
+                                                            </p>
+                                                            <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+                                isPcvRequest(req)
+                                    ? 'bg-blue-100 text-blue-700'
+                                    : req.form_type === 'HR Request'
+                                    ? 'bg-purple-100 text-purple-700'
+                                    : req.form_type === 'RIS Request'
+                                    ? 'bg-orange-100 text-orange-700'
+                                    : 'bg-gray-200 text-gray-500'
+                            }`}>
+                                                                {req.form_type}
+                                                            </span>
+                                                        </div>
+                                                        <p className="text-xs text-gray-500 mt-0.5">
+                                                            {req.form_type}
+                                                        </p>
+                                                    </div>
+                                                ))
+                                            ) : (
+                                                <p className="text-sm text-gray-500 italic text-center py-3">
+                                                    No RFQ forms
                                                 </p>
                                             )}
                                         </div>
