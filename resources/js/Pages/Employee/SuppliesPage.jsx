@@ -212,10 +212,6 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
             alert('Requested by name is required.');
             return;
         }
-        if (!resolvedDesignation.trim()) {
-            alert('Requested by designation is required.');
-            return;
-        }
         if (!formData.requestedBy.date.trim()) {
             alert('Requested by date is required.');
             return;
@@ -521,14 +517,13 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
 
                                     <div className="grid md:grid-cols-4 gap-4">
                                         <div>
-                                            <label className="text-sm font-semibold">Requested by <span className="text-red-500">*</span></label>
+                                            <label className="text-sm font-semibold">Requested by</label>
                                             <input
                                                 type="text"
                                                 value={formData.requestedBy.printedName}
                                                 readOnly
                                                 className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
                                                 placeholder="Printed Name"
-                                                required
                                             />
                                             <input
                                                 type="text"
@@ -536,7 +531,6 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                                 readOnly
                                                 className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
                                                 placeholder="Designation"
-                                                required
                                             />
                                             <input
                                                 type="date"
@@ -546,7 +540,6 @@ export default function SuppliesPage({ employee, mySuppliesRequests = [], unread
                                                     requestedBy: { ...formData.requestedBy, date: e.target.value }
                                                 })}
                                                 className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                                                required
                                             />
                                         </div>
                                         <div>

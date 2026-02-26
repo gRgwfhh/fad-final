@@ -23,7 +23,7 @@ class SuppliesController extends Controller
                 'purpose' => 'required|string',
                 'items' => 'required|array',
                 'requestedBy' => 'required|array',
-                'requestedBy.designation' => 'required|string',
+                'requestedBy.designation' => 'nullable|string',
                 'approvedBy' => 'nullable|array',
                 'issuedBy' => 'nullable|array',
                 'receivedBy' => 'nullable|array',

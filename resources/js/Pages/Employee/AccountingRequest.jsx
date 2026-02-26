@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Head, router } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
@@ -19,7 +19,19 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
         cnpcaEmployeePosition: '',
         cnpcaIssuedDate: new Date().toISOString().split('T')[0],
         cnpcaIssuedPlace: 'Cagayan de Oro City',
+        cnpcaSignatoryName: '',
+        cnpcaSignatoryPosition: '',
     });
+
+    useEffect(() => {
+        if (employee) {
+            setFormData(prev => ({
+                ...prev,
+                cnpcaEmployeeName: `${employee.first_name} ${employee.last_name}`, // auto-fill name
+                cnpcaEmployeePosition: employee.designation || '', // auto-fill position
+            }));
+        }
+    }, [employee]);
 
     const handleInputChange = (e) => {
         const { name, value } = e.target;
@@ -212,10 +224,9 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                                             <input
                                                 type="text"
                                                 name="cnpcaEmployeeName"
-                                                value={formData.cnpcaEmployeeName}
-                                                onChange={handleInputChange}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                                                required
+                                                value={formData.cnpcaEmployeeName} // auto-filled
+                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
+                                                readOnly
                                             />
                                         </div>
                                         <div>
@@ -225,10 +236,9 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                                             <input
                                                 type="text"
                                                 name="cnpcaEmployeePosition"
-                                                value={formData.cnpcaEmployeePosition}
-                                                onChange={handleInputChange}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                                                required
+                                                value={formData.cnpcaEmployeePosition} // auto-filled
+                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
+                                                readOnly
                                             />
                                         </div>
                                         <div>

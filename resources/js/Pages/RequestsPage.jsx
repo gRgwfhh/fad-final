@@ -26,7 +26,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const documentRef = useRef(null);
     const pdfUrlRef = useRef(null);
 
-    const allRequests = currentTab === 'pending' ? pendingRequests : currentTab === 'approved' ? approvedRequests : currentTab === 'rejected' ? rejectedRequests : [];
+    const allRequests = currentTab === 'pending' ? pendingRequests : currentTab === 'approved' ? approvedRequests : currentTab === 'rejected' ? rejectedRequests : liquidations;
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
@@ -147,15 +147,11 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     };
 
     const isProcurementRequest = (request) => {
-        return request.form_type === 'PR' || request.form_type === 'RFQ' || request.title === 'Purchase Request';
+        return request.form_type === 'PR' || request.form_type === 'AOQ' || request.form_type === 'RFQ' || request.title === 'Purchase Request';
     };
 
     const isBudgetRequest = (request) => {
         return request.form_type === 'Budget PCV';
-    };
-
-    const isRisRequest = (request) => {
-        return request.form_type === 'Supplies RIS';
     };
 
     const generatePdfPreview = async () => {
@@ -353,13 +349,12 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
     const handleReject = async () => {
         if (!selectedRequest) return;
-        
+
         const isProcurement = isProcurementRequest(selectedRequest);
         const isBudget = isBudgetRequest(selectedRequest);
-        
-        // Require rejection reason for all request types
+
         const rejectReason = isBudget ? budgetRejectReason : hrRejectReason;
-        
+
         if (!rejectReason.trim()) {
             setSuccessMessage('Decline reason is required. Please provide a reason for rejecting this request.');
             return;
@@ -371,9 +366,9 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
             const payload = {
                 request_id: selectedRequest.id,
-                reason: rejectReason.trim()
+                reason: rejectReason.trim(),
             };
-            
+
             const response = await fetch(endpoint, {
                 method: 'POST',
                 headers: {
@@ -384,22 +379,32 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                 body: JSON.stringify(payload),
             });
 
-            const data = await response.json();
-            
+            let data = null;
+            try {
+                data = await response.json();
+            } catch (e) {
+                console.error('Failed to parse response:', e);
+                data = null;
+            }
+
+            console.log('Decline Response:', { status: response.status, data });
+
             if (response.ok && (data?.success || data === null)) {
-                setSuccessMessage('Request declined successfully.');
+                setSuccessMessage(`Request #${selectedRequest.id} has been declined successfully.`);
                 setActionLoading(false);
                 closeModal();
                 setTimeout(() => {
                     window.location.reload();
                 }, 2000);
             } else {
-                setSuccessMessage('Error rejecting request');
+                const errorMessage = data?.error || data?.message || `Error declining request (Status: ${response.status})`;
+                console.error('Decline Error:', errorMessage);
+                setSuccessMessage(errorMessage);
                 setActionLoading(false);
             }
         } catch (error) {
-            console.error('Error rejecting request:', error);
-            setSuccessMessage('Error rejecting request');
+            console.error('Error declining request:', error);
+            setSuccessMessage('Error declining request: ' + error.message);
             setActionLoading(false);
         }
     };
@@ -595,28 +600,34 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                     getPaginatedData(allRequests, currentPage).map((row) => (
                                         <div key={row.id} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300">
                                             <div className="text-gray-700 font-medium">
-                                                {row.employee_name}
+                                                {currentTab === 'liquidations'
+                                                    ? `${row.first_name || ''} ${row.last_name || ''}`.trim()
+                                                    : `${row.first_name} ${row.last_name}`}
                                             </div>
                                             <div className="text-gray-700">
-                                                <select
-                                                    value={row.status}
-                                                    onChange={(e) => handleStatusChange(row.id, e.target.value)}
-                                                    className="border border-gray-300 rounded px-2 py-1"
-                                                >
-                                                    <option value="pending">Pending</option>
-                                                    <option value="approved">Approved</option>
-                                                    <option value="rejected">Rejected</option>
-                                                </select>
+                                                {currentTab === 'liquidations' ? 'PCV' : row.form_type}
                                             </div>
                                             <div className="text-gray-700">{row.department}</div>
-                                            <div className="text-gray-700">{formatDate(row.date_submitted)}</div>
-                                            <div className="text-gray-700 font-semibold">{row.control_number}</div>
+                                            <div className="text-gray-700">
+                                                {currentTab === 'liquidations'
+                                                    ? formatDate(row.updated_at)
+                                                    : formatDate(row.submitted_at)}
+                                            </div>
+                                            <div className="text-gray-700 font-semibold">
+                                                {currentTab === 'liquidations'
+                                                    ? row.pcv_no
+                                                    : (isProcurementRequest(row)
+                                                        ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A')))
+                                                        : (row.form_type === 'Budget PCV'
+                                                            ? (row.status === 'approved' ? (row.pcv_no || 'Pending Code') : (row.status === 'pending' ? 'Pending' : 'N/A'))
+                                                            : (row.request_code || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A')))))}
+                                            </div>
                                             <div>
                                                 <button 
                                                     onClick={() => openModal(row)}
                                                     className="bg-[#091538] text-white font-bold px-4 py-1 rounded-lg hover:opacity-90 transition"
                                                 >
-                                                    View
+                                                    {currentTab === 'liquidations' ? 'View' : 'View'}
                                                 </button>
                                             </div>
                                         </div>
@@ -728,18 +739,6 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             </div>
 
-
-                                            <div className="grid grid-cols-2 gap-6">
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Address</label>
-                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.address || ''}</p>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Name of Immediate Supervisor</label>
-                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.approved_by_name || '(Name of Immediate Supervisor)'}</p>
-                                                </div>
-                                            </div>
-
                                             <div className="grid grid-cols-2 gap-6">
                                                 <div>
                                                     <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Department</label>
@@ -749,6 +748,14 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Payee/Office</label>
                                                     <p className="text-base text-gray-700 mt-2">{budgetDetails?.payee_office || ''}</p>
                                                 </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Address</label>
+                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.address || ''}</p>
+                                                </div>
+                                                <div></div>
                                             </div>
 
                                             <div>
@@ -762,7 +769,6 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             </div>
 
-
                                             <div>
                                                 <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Amounts</label>
                                                 <div className="mt-2 space-y-2">
@@ -772,13 +778,6 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                         </div>
                                                     ))}
                                                 </div>
-                                                {/* Decline Reason for rejected requests */}
-                                                {selectedRequest.status === 'rejected' && budgetDetails?.rejection_reason && (
-                                                    <div className="mt-4">
-                                                        <label className="text-xs uppercase font-black text-red-500 tracking-widest">Decline Reason</label>
-                                                        <p className="text-base text-gray-700 mt-2">{budgetDetails.rejection_reason}</p>
-                                                    </div>
-                                                )}
                                             </div>
 
                                             {selectedRequest.status === 'submitted' && (
@@ -1009,228 +1008,6 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             )}
                                         </div>
-                                    ) : isRisRequest(selectedRequest) && currentTab === 'approved' ? (
-                                        // RIS Official Form Display - Compact A4 Layout
-                                        <div className="bg-white rounded-lg overflow-hidden flex flex-col max-h-[90vh]">
-                                            {/* Header Bar */}
-                                            <div className="bg-[#091538] text-white px-8 py-4 flex justify-between items-center">
-                                                <h2 className="text-xl font-black uppercase tracking-widest">REQUISITION AND ISSUE SLIP</h2>
-                                                <button
-                                                    onClick={() => setShowModal(false)}
-                                                    className="p-2 hover:bg-[#0d1f47] rounded-full transition-colors"
-                                                >
-                                                    ✕
-                                                </button>
-                                            </div>
-
-                                            {/* Document Content - A4 Sheet Size */}
-                                            <div className="overflow-y-auto flex-1">
-                                                <div ref={documentRef} className="bg-white mx-auto" style={{ width: '210mm', minHeight: '297mm', height: '297mm', padding: '6mm', fontSize: '8px', lineHeight: '1', fontFamily: 'Arial, sans-serif', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
-                                                    {/* Page Title */}
-                                                    <div style={{ textAlign: 'center', marginBottom: '2px', flexShrink: 0 }}>
-                                                        <h3 style={{ fontWeight: 'bold', fontSize: '10px', margin: '0' }}>REQUISITION AND ISSUE SLIP</h3>
-                                                    </div>
-
-                                                    {/* Entity and Basic Info - Compact */}
-                                                    <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '2px', flexShrink: 0 }}>
-                                                        <tbody>
-                                                            <tr>
-                                                                <td style={{ border: '1px solid black', padding: '1px', width: '50%', fontSize: '7px', height: '16px' }}>
-                                                                    <span style={{ fontWeight: 'bold' }}>Entity Name:</span> {selectedRequest.entity_name}
-                                                                </td>
-                                                                <td style={{ border: '1px solid black', padding: '1px', width: '50%', fontSize: '7px', height: '16px' }}>
-                                                                    <span style={{ fontWeight: 'bold' }}>Fund Cluster:</span> {selectedRequest.fund_cluster}
-                                                                </td>
-                                                            </tr>
-                                                            <tr>
-                                                                <td style={{ border: '1px solid black', padding: '1px', fontSize: '7px', height: '14px' }}>
-                                                                    <span style={{ fontWeight: 'bold' }}>Division:</span> {selectedRequest.division}
-                                                                </td>
-                                                                <td style={{ border: '1px solid black', padding: '1px', fontSize: '7px', height: '14px' }}>
-                                                                    <span style={{ fontWeight: 'bold' }}>RC Code:</span> {selectedRequest.responsibility_center_code}
-                                                                </td>
-                                                            </tr>
-                                                            <tr>
-                                                                <td style={{ border: '1px solid black', padding: '1px', colSpan: 2, fontSize: '7px', height: '14px' }}>
-                                                                    <span style={{ fontWeight: 'bold' }}>Office:</span> {selectedRequest.office}
-                                                                </td>
-                                                            </tr>
-                                                        </tbody>
-                                                    </table>
-
-                                                    {/* Requisition Table - Compact with many rows */}
-                                                    <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '2px', border: '1px solid black', fontSize: '7px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                                                        <thead style={{ flexShrink: 0 }}>
-                                                            <tr style={{ backgroundColor: '#d3d3d3', height: '14px' }}>
-                                                                <th style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '8%', fontSize: '6px' }}>Stock No.</th>
-                                                                <th style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '6%', fontSize: '6px' }}>Unit</th>
-                                                                <th style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '28%', fontSize: '6px' }}>Description</th>
-                                                                <th style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '8%', fontSize: '6px' }}>Qty</th>
-                                                                <th colSpan="2" style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '20%', fontSize: '6px' }}>Stock Available?</th>
-                                                                <th style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '8%', fontSize: '6px' }}>Issue Qty</th>
-                                                                <th style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '16%', fontSize: '6px' }}>Remarks</th>
-                                                            </tr>
-                                                            <tr style={{ height: '12px' }}>
-                                                                <th colSpan="4" style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px', fontWeight: 'bold' }}>Requisition</th>
-                                                                <th style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Yes</th>
-                                                                <th style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>No</th>
-                                                                <th colSpan="2" style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px', fontWeight: 'bold' }}>Issue</th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody style={{ flex: 1, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
-                                                            {selectedRequest.items && selectedRequest.items.length > 0 ? (
-                                                                selectedRequest.items.map((item, idx) => (
-                                                                    <tr key={idx} style={{ display: 'table', width: '100%', height: '11px' }}>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '7px', width: '8%', height: '11px', overflow: 'hidden' }}>
-                                                                            {item.stock_no || ''}
-                                                                        </td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '7px', width: '6%', height: '11px' }}>
-                                                                            {item.unit || ''}
-                                                                        </td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', paddingLeft: '2px', fontSize: '7px', width: '28%', height: '11px', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-                                                                            {item.item_name || item.name || item.description || ''}
-                                                                        </td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '7px', width: '8%', height: '11px' }}>
-                                                                            {item.quantity || ''}
-                                                                        </td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '7px', width: '10%', height: '11px' }}>
-                                                                            {item.stock_available === 'Yes' ? '✓' : ''}
-                                                                        </td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '7px', width: '10%', height: '11px' }}>
-                                                                            {item.stock_available === 'No' ? '✓' : ''}
-                                                                        </td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '7px', width: '8%', height: '11px' }}>
-                                                                            {item.issue_quantity || ''}
-                                                                        </td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', paddingLeft: '2px', fontSize: '7px', width: '16%', height: '11px', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-                                                                            {item.remarks || ''}
-                                                                        </td>
-                                                                    </tr>
-                                                                ))
-                                                            ) : (
-                                                                // 25 empty rows to fill page
-                                                                Array.from({ length: 25 }).map((_, idx) => (
-                                                                    <tr key={`empty-${idx}`} style={{ display: 'table', width: '100%', height: '11px' }}>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', height: '11px', width: '8%' }}></td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', width: '6%' }}></td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', width: '28%' }}></td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', width: '8%' }}></td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', width: '10%' }}></td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', width: '10%' }}></td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', width: '8%' }}></td>
-                                                                        <td style={{ border: '1px solid black', padding: '0px', width: '16%' }}></td>
-                                                                    </tr>
-                                                                ))
-                                                            )}
-                                                        </tbody>
-                                                    </table>
-
-                                                    {/* Purpose Section - Minimal */}
-                                                    <div style={{ marginBottom: '2px', border: '1px solid black', padding: '1px', minHeight: '20px', flexShrink: 0, fontSize: '7px', overflow: 'hidden' }}>
-                                                        <span style={{ fontWeight: 'bold' }}>Purpose:</span>
-                                                        <div style={{ fontSize: '7px', margin: '0', minHeight: '12px', overflow: 'hidden', whiteSpace: 'pre-wrap', wordWrap: 'break-word' }}>{selectedRequest.purpose}</div>
-                                                    </div>
-
-                                                    {/* Signature Section - Official Format */}
-                                                    <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid black', fontSize: '6px', flexShrink: 0 }}>
-                                                        <tbody>
-                                                            <tr style={{ height: '14px' }}>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '25%', fontSize: '6px' }}>Requested by:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '25%', fontSize: '6px' }}>Approved by:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '25%', fontSize: '6px' }}>Issued by:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontWeight: 'bold', width: '25%', fontSize: '6px' }}>Received by:</td>
-                                                            </tr>
-                                                            <tr style={{ height: '20px' }}>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                            </tr>
-                                                            <tr style={{ height: '12px' }}>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Signature:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Signature:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Signature:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Signature:</td>
-                                                            </tr>
-                                                            <tr style={{ height: '14px' }}>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                            </tr>
-                                                            <tr style={{ height: '11px' }}>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>P. Name:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>P. Name:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>P. Name:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>P. Name:</td>
-                                                            </tr>
-                                                            <tr style={{ height: '12px' }}>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                            </tr>
-                                                            <tr style={{ height: '11px' }}>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Designation:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Designation:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Designation:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Designation:</td>
-                                                            </tr>
-                                                            <tr style={{ height: '12px' }}>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center' }}></td>
-                                                            </tr>
-                                                            <tr style={{ height: '11px' }}>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Date:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Date:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Date:</td>
-                                                                <td style={{ border: '1px solid black', padding: '0px', textAlign: 'center', fontSize: '6px' }}>Date:</td>
-                                                            </tr>
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            </div>
-
-                                            {/* Action Buttons for Approved RIS Requests */}
-                                            <div className="bg-white px-8 py-6 border-t border-gray-200 flex flex-col gap-3">
-                                                <div className="flex gap-4">
-                                                    <button
-                                                        type="button"
-                                                        onClick={handlePrintPdf}
-                                                        className="flex-1 bg-gray-600 text-white font-black py-3 rounded-lg hover:bg-gray-700 transition-all uppercase tracking-widest text-sm"
-                                                        disabled={pdfLoading}
-                                                    >
-                                                        {pdfLoading ? 'Preparing...' : 'Print PDF'}
-                                                    </button>
-                                                    <a
-                                                        href={pdfPreviewUrl || '#'}
-                                                        download={pdfPreviewUrl ? `ris-${selectedRequest.id}.pdf` : undefined}
-                                                        className={`flex-1 text-center font-black py-3 rounded-lg uppercase tracking-widest transition-all ${pdfPreviewUrl ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-green-300 text-white'} ${pdfLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                                        onClick={async (e) => {
-                                                            if (!pdfPreviewUrl && !pdfLoading) {
-                                                                e.preventDefault();
-                                                                setPdfLoading(true);
-                                                                const url = await generatePdfPreview();
-                                                                setPdfLoading(false);
-                                                                if (url) {
-                                                                    const link = document.createElement('a');
-                                                                    link.href = url;
-                                                                    link.download = `ris-${selectedRequest.id}.pdf`;
-                                                                    document.body.appendChild(link);
-                                                                    link.click();
-                                                                    link.remove();
-                                                                }
-                                                            }
-                                                        }}
-                                                    >
-                                                        {pdfLoading ? 'Generating...' : 'Download PDF'}
-                                                    </a>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    
                                     ) : isProcurementRequest(selectedRequest) ? (
                                         // Procurement Request Display
                                         (() => {
@@ -1649,14 +1426,14 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     >
                                                         Close
                                                     </button>
-                                                    <button
+                                                    <button 
                                                         onClick={handleReject}
                                                         className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
                                                         disabled={actionLoading}
                                                     >
                                                         {actionLoading ? 'Processing...' : 'Decline'}
                                                     </button>
-                                                    <button
+                                                    <button 
                                                         onClick={handleApprove}
                                                         className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
                                                         disabled={actionLoading}
