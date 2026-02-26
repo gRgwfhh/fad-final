@@ -26,7 +26,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const documentRef = useRef(null);
     const pdfUrlRef = useRef(null);
 
-    const allRequests = currentTab === 'pending' ? pendingRequests : currentTab === 'approved' ? approvedRequests : currentTab === 'rejected' ? rejectedRequests : liquidations;
+    const allRequests = currentTab === 'pending' ? pendingRequests : currentTab === 'approved' ? approvedRequests : currentTab === 'rejected' ? rejectedRequests : [];
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
@@ -595,34 +595,28 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                     getPaginatedData(allRequests, currentPage).map((row) => (
                                         <div key={row.id} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300">
                                             <div className="text-gray-700 font-medium">
-                                                {currentTab === 'liquidations'
-                                                    ? `${row.first_name || ''} ${row.last_name || ''}`.trim()
-                                                    : `${row.first_name} ${row.last_name}`}
+                                                {row.employee_name}
                                             </div>
                                             <div className="text-gray-700">
-                                                {currentTab === 'liquidations' ? 'PCV' : row.form_type}
+                                                <select
+                                                    value={row.status}
+                                                    onChange={(e) => handleStatusChange(row.id, e.target.value)}
+                                                    className="border border-gray-300 rounded px-2 py-1"
+                                                >
+                                                    <option value="pending">Pending</option>
+                                                    <option value="approved">Approved</option>
+                                                    <option value="rejected">Rejected</option>
+                                                </select>
                                             </div>
                                             <div className="text-gray-700">{row.department}</div>
-                                            <div className="text-gray-700">
-                                                {currentTab === 'liquidations'
-                                                    ? formatDate(row.updated_at)
-                                                    : formatDate(row.submitted_at)}
-                                            </div>
-                                            <div className="text-gray-700 font-semibold">
-                                                {currentTab === 'liquidations'
-                                                    ? row.pcv_no
-                                                    : (isProcurementRequest(row)
-                                                        ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A')))
-                                                        : (row.form_type === 'Budget PCV'
-                                                            ? (row.status === 'approved' ? (row.pcv_no || 'Pending Code') : (row.status === 'pending' ? 'Pending' : 'N/A'))
-                                                            : (row.request_code || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A')))))}
-                                            </div>
+                                            <div className="text-gray-700">{formatDate(row.date_submitted)}</div>
+                                            <div className="text-gray-700 font-semibold">{row.control_number}</div>
                                             <div>
                                                 <button 
                                                     onClick={() => openModal(row)}
                                                     className="bg-[#091538] text-white font-bold px-4 py-1 rounded-lg hover:opacity-90 transition"
                                                 >
-                                                    {currentTab === 'liquidations' ? 'View' : 'View'}
+                                                    View
                                                 </button>
                                             </div>
                                         </div>
@@ -1213,7 +1207,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     <a
                                                         href={pdfPreviewUrl || '#'}
                                                         download={pdfPreviewUrl ? `ris-${selectedRequest.id}.pdf` : undefined}
-                                                        className={`flex-1 text-center font-black py-3 rounded-lg uppercase tracking-widest transition-all text-sm ${pdfPreviewUrl ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-green-300 text-white'} ${pdfLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                                        className={`flex-1 text-center font-black py-3 rounded-lg uppercase tracking-widest transition-all ${pdfPreviewUrl ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-green-300 text-white'} ${pdfLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
                                                         onClick={async (e) => {
                                                             if (!pdfPreviewUrl && !pdfLoading) {
                                                                 e.preventDefault();
@@ -1655,14 +1649,14 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     >
                                                         Close
                                                     </button>
-                                                    <button 
+                                                    <button
                                                         onClick={handleReject}
                                                         className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
                                                         disabled={actionLoading}
                                                     >
                                                         {actionLoading ? 'Processing...' : 'Decline'}
                                                     </button>
-                                                    <button 
+                                                    <button
                                                         onClick={handleApprove}
                                                         className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
                                                         disabled={actionLoading}

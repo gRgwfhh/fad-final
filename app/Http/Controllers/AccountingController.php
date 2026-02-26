@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Illuminate\Support\Str;
+use App\Models\User;
 
 class AccountingController extends Controller
 {
@@ -13,6 +15,7 @@ class AccountingController extends Controller
     {
         try {
             $documentType = $request->input('documentType');
+            \Log::info('Document submission started', ['documentType' => $documentType, 'requestData' => $request->all()]);
 
             if ($documentType === 'coaf') {
                 // Validate COAF data
@@ -27,7 +30,7 @@ class AccountingController extends Controller
 
                 $userId = $request->session()->get('user_id');
 
-                // Create accounting document record
+                // Create COAF document record
                 $document_id = DB::table('accounting_documents')->insertGetId([
                     'user_id' => $userId,
                     'document_type' => 'coaf',
@@ -37,92 +40,54 @@ class AccountingController extends Controller
                     'coaf_issued_date' => $validated['coafIssuedDate'],
                     'coaf_signatory_name' => $validated['coafSignatoryName'],
                     'coaf_signatory_position' => $validated['coafSignatoryPosition'],
-                    'status' => 'submitted',
+                    'status' => 'pending',
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
 
-                // Notify the head of accounting specifically for COAF
-                if ($documentType === 'coaf') {
-                    $headOfAccounting = DB::table('heads')
-                        ->where('department', 'Accounting')
-                        ->first();
+                \Log::info('COAF document successfully recorded', ['document_id' => $document_id]);
 
-                    if ($headOfAccounting) {
-                        DB::table('notifications')->insert([
-                            'recipient_role' => 'head',
-                            'recipient_id' => $headOfAccounting->id,
-                            'type' => 'accounting_document',
-                            'title' => 'New COAF Submitted',
-                            'message' => 'A new Certificate of Availability of Funds has been submitted.',
-                            'related_request_id' => $document_id,
-                            'is_read' => false,
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ]);
-                    } else {
-                        // Log or handle the case where no head of accounting is found
-                        \Log::warning('No head of accounting found for COAF notification.');
-                    }
-                }
-
-                $successMessage = 'Certificate of Availability of Funds submitted successfully!';
-            } else {
+                return redirect('/employee_dashboard')->with('success', 'Certificate of Availability of Funds submitted successfully!');
+            } else if ($documentType === 'cnpca') {
                 // Validate CNPCA data
                 $validated = $request->validate([
-                    'cnpcaEmployeeName' => 'required|string',
-                    'cnpcaEmployeePosition' => 'required|string',
-                    'cnpcaIssuedDate' => 'required|string',
-                    'cnpcaSignatoryName' => 'required|string',
-                    'cnpcaSignatoryPosition' => 'required|string',
-                    'cnpcaIssuedPlace' => 'required|string',
+                    'employeeName' => 'required|string',
+                    'employeePosition' => 'required|string',
+                    'issuedDate' => 'required|date',
+                    'signatoryName' => 'required|string',
+                    'signatoryPosition' => 'required|string',
+                    'issuedPlace' => 'required|string',
                 ]);
 
                 $userId = $request->session()->get('user_id');
 
-                // Create accounting document record
-                $document_id = DB::table('accounting_documents')->insertGetId([
+                // Automatically populate signatory details with head accounting info
+                $headAccounting = User::where('role', 'head_accounting')->first();
+
+                // Create CNPCA document record
+                $document_id = DB::table('conpca_documents')->insertGetId([
                     'user_id' => $userId,
-                    'document_type' => 'cnpca',
-                    'cnpca_employee_name' => $validated['cnpcaEmployeeName'],
-                    'cnpca_employee_position' => $validated['cnpcaEmployeePosition'],
-                    'cnpca_issued_date' => $validated['cnpcaIssuedDate'],
-                    'cnpca_signatory_name' => $validated['cnpcaSignatoryName'],
-                    'cnpca_signatory_position' => $validated['cnpcaSignatoryPosition'],
-                    'cnpca_issued_place' => $validated['cnpcaIssuedPlace'],
-                    'status' => 'submitted',
+                    'employee_name' => $validated['employeeName'],
+                    'employee_position' => $validated['employeePosition'],
+                    'issued_date' => $validated['issuedDate'],
+                    'signatory_name' => $headAccounting->name,
+                    'signatory_position' => $headAccounting->position,
+                    'issued_place' => $validated['issuedPlace'],
+                    'status' => 'pending',
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
 
-                $successMessage = 'Certification of No Pending Cash Advance submitted successfully!';
+                \Log::info('CNPCA document successfully recorded', ['document_id' => $document_id]);
+
+                return redirect('/employee_dashboard')->with('success', 'Certification of No Pending Cash Advance submitted successfully!');
+            } else {
+                \Log::error('Invalid document type provided', ['documentType' => $documentType]);
+                return redirect()->back()->with('error', 'Invalid document type provided.');
             }
-
-            // Create notification for supervisors
-            $heads = DB::table('employees')
-                ->where('role', 'head')
-                ->where('status', 'active')
-                ->get();
-
-            foreach ($heads as $head) {
-                DB::table('notifications')->insert([
-                    'recipient_role' => 'head',
-                    'recipient_id' => $head->id,
-                    'sender_id' => $userId,
-                    'type' => 'accounting_document',
-                    'reference_id' => $document_id,
-                    'message' => $documentType === 'coaf' ? 'New Certificate of Availability of Funds submitted' : 'New Certification of No Pending Cash Advance submitted',
-                    'is_read' => false,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-            }
-
-            return redirect()->back()->with('success', $successMessage);
         } catch (\Exception $e) {
-            return redirect()->back()
-                ->with('error', 'Failed to submit document: '.$e->getMessage())
-                ->withInput();
+            \Log::error('Error during document submission', ['error' => $e->getMessage(), 'requestData' => $request->all()]);
+            return redirect()->back()->with('error', 'An error occurred during submission. Please try again.');
         }
     }
 

@@ -12,12 +12,12 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
         coafProcurementDescription: '',
         coafTotalAmount: '',
         coafIssuedDate: new Date().toISOString().split('T')[0],
-        // Signatory fields removed
+        coafSignatoryName: '',
+        coafSignatoryPosition: '',
         // Certification of No Pending Cash Advance (CNPCA)
         cnpcaEmployeeName: '',
         cnpcaEmployeePosition: '',
         cnpcaIssuedDate: new Date().toISOString().split('T')[0],
-        // Signatory fields removed
         cnpcaIssuedPlace: 'Cagayan de Oro City',
     });
 
@@ -31,6 +31,8 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
 
     const handleSubmit = (e) => {
         e.preventDefault();
+        console.log('Submitting form data:', formData);
+
         const submitData = activeForm === 'coaf' 
             ? {
                 documentType: 'coaf',
@@ -38,23 +40,29 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                 coafProcurementDescription: formData.coafProcurementDescription,
                 coafTotalAmount: formData.coafTotalAmount,
                 coafIssuedDate: formData.coafIssuedDate,
-                // Signatory fields removed
+                coafSignatoryName: formData.coafSignatoryName,
+                coafSignatoryPosition: formData.coafSignatoryPosition,
             }
             : {
                 documentType: 'cnpca',
-                cnpcaEmployeeName: formData.cnpcaEmployeeName,
-                cnpcaEmployeePosition: formData.cnpcaEmployeePosition,
-                cnpcaIssuedDate: formData.cnpcaIssuedDate,
-                // Signatory fields removed
-                cnpcaIssuedPlace: formData.cnpcaIssuedPlace,
+                employeeName: formData.cnpcaEmployeeName,
+                employeePosition: formData.cnpcaEmployeePosition,
+                issuedDate: formData.cnpcaIssuedDate,
+                signatoryName: formData.cnpcaSignatoryName,
+                signatoryPosition: formData.cnpcaSignatoryPosition,
+                issuedPlace: formData.cnpcaIssuedPlace,
             };
+
+        console.log('Prepared submission data:', submitData);
 
         router.post('/accounting/submit', submitData, {
             onSuccess: () => {
                 alert(`${activeForm === 'coaf' ? 'Certificate of Availability of Funds' : 'Certification of No Pending Cash Advance'} submitted successfully!`);
+                window.location.href = '/employee_dashboard';
             },
             onError: (errors) => {
-                console.log('Submit error:', errors);
+                console.error('Submission errors:', errors);
+                alert('Failed to submit the form. Please check the fields and try again.');
             }
         });
     };
@@ -109,37 +117,48 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
 
                                     <div className="grid md:grid-cols-2 gap-4">
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Date</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Date <span className="text-red-500">*</span>
+                                            </label>
                                             <input
                                                 type="date"
                                                 name="coafDate"
                                                 value={formData.coafDate}
                                                 onChange={handleInputChange}
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                required
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Issued Date</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Issued Date <span className="text-red-500">*</span>
+                                            </label>
                                             <input
                                                 type="date"
                                                 name="coafIssuedDate"
                                                 value={formData.coafIssuedDate}
                                                 onChange={handleInputChange}
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                required
                                             />
                                         </div>
                                         <div className="md:col-span-2">
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Procurement Description</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Procurement Description <span className="text-red-500">*</span>
+                                            </label>
                                             <textarea
                                                 name="coafProcurementDescription"
                                                 value={formData.coafProcurementDescription}
                                                 onChange={handleInputChange}
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm min-h-[110px]"
                                                 placeholder="Procurement of Supply and Delivery of..."
+                                                required
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Total Amount</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Total Amount <span className="text-red-500">*</span>
+                                            </label>
                                             <input
                                                 type="text"
                                                 name="coafTotalAmount"
@@ -147,9 +166,35 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                                                 onChange={handleInputChange}
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
                                                 placeholder="₱0.00"
+                                                required
                                             />
                                         </div>
-                                        {/* Signatory fields removed */}
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Signatory Name <span className="text-red-500">*</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                name="coafSignatoryName"
+                                                value={formData.coafSignatoryName}
+                                                onChange={handleInputChange}
+                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                required
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Signatory Position <span className="text-red-500">*</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                name="coafSignatoryPosition"
+                                                value={formData.coafSignatoryPosition}
+                                                onChange={handleInputChange}
+                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                required
+                                            />
+                                        </div>
                                     </div>
                                 </section>
                             )}
@@ -161,46 +206,57 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
 
                                     <div className="grid md:grid-cols-2 gap-4">
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Employee Name</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Employee Name <span className="text-red-500">*</span>
+                                            </label>
                                             <input
                                                 type="text"
                                                 name="cnpcaEmployeeName"
                                                 value={formData.cnpcaEmployeeName}
                                                 onChange={handleInputChange}
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                required
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Employee Position</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Employee Position <span className="text-red-500">*</span>
+                                            </label>
                                             <input
                                                 type="text"
                                                 name="cnpcaEmployeePosition"
                                                 value={formData.cnpcaEmployeePosition}
                                                 onChange={handleInputChange}
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                required
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Issued Date</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Issued Date <span className="text-red-500">*</span>
+                                            </label>
                                             <input
                                                 type="date"
                                                 name="cnpcaIssuedDate"
                                                 value={formData.cnpcaIssuedDate}
                                                 onChange={handleInputChange}
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                required
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Issued Place</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">
+                                                Issued Place <span className="text-red-500">*</span>
+                                            </label>
                                             <input
                                                 type="text"
                                                 name="cnpcaIssuedPlace"
                                                 value={formData.cnpcaIssuedPlace}
                                                 onChange={handleInputChange}
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                required
                                             />
                                         </div>
-                                        {/* Signatory fields removed */}
                                     </div>
                                 </section>
                             )}

@@ -33,7 +33,7 @@ return new class extends Migration
             $table->string('cnpca_issued_place')->nullable();
             
             // Status and approval fields
-            $table->string('status')->default('submitted'); // submitted, approved, rejected
+            $table->enum('status', ['pending', 'approved', 'rejected'])->default('pending'); // submitted, approved, rejected
             $table->unsignedBigInteger('approved_by_id')->nullable();
             $table->unsignedBigInteger('rejected_by_id')->nullable();
             $table->text('approval_notes')->nullable();
