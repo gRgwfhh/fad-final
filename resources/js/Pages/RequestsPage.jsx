@@ -147,7 +147,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     };
 
     const isProcurementRequest = (request) => {
-        return request.form_type === 'PR' || request.form_type === 'AOQ' || request.form_type === 'RFQ' || request.title === 'Purchase Request';
+        return request.form_type === 'PR' || request.form_type === 'RFQ' || request.title === 'Purchase Request';
     };
 
     const isBudgetRequest = (request) => {

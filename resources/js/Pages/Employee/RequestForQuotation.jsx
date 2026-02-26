@@ -63,14 +63,16 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
             loggedInUser: `${employee.first_name} ${employee.last_name}`,
             additionalName: '',
         },
-        communicatedBy: {
-            name: '',
-            position: '',
-            date: new Date().toISOString().split('T')[0],
-            tinNo: '',
-            phone: '',
-            email: '',
-        },
+        communicatedBy: [
+            {
+                name: '',
+                position: '',
+                date: new Date().toISOString().split('T')[0],
+                tinNo: '',
+                phone: '',
+                email: '',
+            },
+        ],
         approver: {
             name: '',
             title: '',
@@ -99,6 +101,14 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                 [field]: value,
             },
         }));
+    };
+
+    const handleNestedArrayChange = (section, index, field, value) => {
+        setFormData((prev) => {
+            const updatedArray = [...prev[section]];
+            updatedArray[index] = { ...updatedArray[index], [field]: value };
+            return { ...prev, [section]: updatedArray };
+        });
     };
 
     const showNotice = (type, message) => {
@@ -211,12 +221,12 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
             return;
         }
 
-        if (!formData.communicatedBy.name.trim()) {
+        if (!formData.communicatedBy[0].name.trim()) {
             showNotice('error', 'Please enter communicated by name.');
             return;
         }
 
-        if (!formData.communicatedBy.position.trim()) {
+        if (!formData.communicatedBy[0].position.trim()) {
             showNotice('error', 'Please enter communicated by position.');
             return;
         }
@@ -487,67 +497,99 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                             </div>
                         </div>
 
-                        {/* Communicated By */}
+                        {/* Communicated By Section */}
                         <div className="mb-6">
                             <h3 className="text-lg font-bold text-gray-900 mb-3">COMMUNICATED BY</h3>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-sm font-bold text-gray-900 mb-2">Name <span className="text-red-500">*</span></label>
-                                    <input
-                                        type="text"
-                                        value={formData.communicatedBy.name}
-                                        onChange={(e) => handleNestedChange('communicatedBy', 'name', e.target.value)}
-                                        className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
-                                        required
-                                    />
+                            {formData.communicatedBy.map((entry, index) => (
+                                <div key={index} className="grid grid-cols-2 gap-4 mb-4 relative">
+                                    <div>
+                                        <label className="block text-sm font-bold text-gray-900 mb-2">Name <span className="text-red-500">*</span></label>
+                                        <input
+                                            type="text"
+                                            value={entry.name}
+                                            onChange={(e) => handleNestedArrayChange('communicatedBy', index, 'name', e.target.value)}
+                                            className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-bold text-gray-900 mb-2">Position <span className="text-red-500">*</span></label>
+                                        <input
+                                            type="text"
+                                            value={entry.position}
+                                            onChange={(e) => handleNestedArrayChange('communicatedBy', index, 'position', e.target.value)}
+                                            className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-bold text-gray-900 mb-2">Date</label>
+                                        <input
+                                            type="date"
+                                            value={entry.date}
+                                            onChange={(e) => handleNestedArrayChange('communicatedBy', index, 'date', e.target.value)}
+                                            className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-bold text-gray-900 mb-2">TIN No.</label>
+                                        <input
+                                            type="text"
+                                            value={entry.tinNo}
+                                            onChange={(e) => handleNestedArrayChange('communicatedBy', index, 'tinNo', e.target.value)}
+                                            className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-bold text-gray-900 mb-2">Phone</label>
+                                        <input
+                                            type="text"
+                                            value={entry.phone}
+                                            onChange={(e) => handleNestedArrayChange('communicatedBy', index, 'phone', e.target.value)}
+                                            className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-bold text-gray-900 mb-2">Email</label>
+                                        <input
+                                            type="email"
+                                            value={entry.email}
+                                            onChange={(e) => handleNestedArrayChange('communicatedBy', index, 'email', e.target.value)}
+                                            className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                        />
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setFormData((prev) => {
+                                            const updatedArray = prev.communicatedBy.filter((_, i) => i !== index);
+                                            return { ...prev, communicatedBy: updatedArray };
+                                        })}
+                                        className="absolute top-0 right-0 px-2 py-1 bg-red-500 text-white rounded-lg font-bold hover:opacity-90 transition"
+                                    >
+                                        Remove
+                                    </button>
                                 </div>
-                                <div>
-                                    <label className="block text-sm font-bold text-gray-900 mb-2">Position <span className="text-red-500">*</span></label>
-                                    <input
-                                        type="text"
-                                        value={formData.communicatedBy.position}
-                                        onChange={(e) => handleNestedChange('communicatedBy', 'position', e.target.value)}
-                                        className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
-                                        required
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-bold text-gray-900 mb-2">Date</label>
-                                    <input
-                                        type="date"
-                                        value={formData.communicatedBy.date}
-                                        onChange={(e) => handleNestedChange('communicatedBy', 'date', e.target.value)}
-                                        className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-bold text-gray-900 mb-2">TIN No.</label>
-                                    <input
-                                        type="text"
-                                        value={formData.communicatedBy.tinNo}
-                                        onChange={(e) => handleNestedChange('communicatedBy', 'tinNo', e.target.value)}
-                                        className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-bold text-gray-900 mb-2">Phone</label>
-                                    <input
-                                        type="text"
-                                        value={formData.communicatedBy.phone}
-                                        onChange={(e) => handleNestedChange('communicatedBy', 'phone', e.target.value)}
-                                        className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-bold text-gray-900 mb-2">Email</label>
-                                    <input
-                                        type="email"
-                                        value={formData.communicatedBy.email}
-                                        onChange={(e) => handleNestedChange('communicatedBy', 'email', e.target.value)}
-                                        className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
-                                    />
-                                </div>
-                            </div>
+                            ))}
+                            <button
+                                type="button"
+                                onClick={() => setFormData((prev) => ({
+                                    ...prev,
+                                    communicatedBy: [
+                                        ...prev.communicatedBy,
+                                        {
+                                            name: '',
+                                            position: '',
+                                            date: new Date().toISOString().split('T')[0],
+                                            tinNo: '',
+                                            phone: '',
+                                            email: '',
+                                        },
+                                    ],
+                                }))}
+                                className="px-4 py-2 bg-[#091538] text-white rounded-lg font-bold hover:opacity-90 transition"
+                            >
+                                + Add Another
+                            </button>
                         </div>
 
                         {/* Requirements */}
