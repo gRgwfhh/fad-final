@@ -616,11 +616,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                             <div className="text-gray-700 font-semibold">
                                                 {currentTab === 'liquidations'
                                                     ? row.pcv_no
-                                                    : (isProcurementRequest(row)
-                                                        ? (row.pr_number || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A')))
-                                                        : (row.form_type === 'Budget PCV'
-                                                            ? (row.status === 'approved' ? (row.pcv_no || 'Pending Code') : (row.status === 'pending' ? 'Pending' : 'N/A'))
-                                                            : (row.request_code || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A')))))}
+                                                    : row.pr_number || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A'))}
                                             </div>
                                             <div>
                                                 <button 

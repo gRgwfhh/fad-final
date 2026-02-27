@@ -12,15 +12,11 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
         coafProcurementDescription: '',
         coafTotalAmount: '',
         coafIssuedDate: new Date().toISOString().split('T')[0],
-        coafSignatoryName: '',
-        coafSignatoryPosition: '',
         // Certification of No Pending Cash Advance (CNPCA)
         cnpcaEmployeeName: '',
         cnpcaEmployeePosition: '',
         cnpcaIssuedDate: new Date().toISOString().split('T')[0],
         cnpcaIssuedPlace: 'Cagayan de Oro City',
-        cnpcaSignatoryName: '',
-        cnpcaSignatoryPosition: '',
     });
 
     useEffect(() => {
@@ -52,8 +48,6 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                 coafProcurementDescription: formData.coafProcurementDescription,
                 coafTotalAmount: formData.coafTotalAmount,
                 coafIssuedDate: formData.coafIssuedDate,
-                coafSignatoryName: formData.coafSignatoryName,
-                coafSignatoryPosition: formData.coafSignatoryPosition,
             }
             : {
                 documentType: 'cnpca',
@@ -178,32 +172,6 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                                                 onChange={handleInputChange}
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
                                                 placeholder="₱0.00"
-                                                required
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">
-                                                Signatory Name <span className="text-red-500">*</span>
-                                            </label>
-                                            <input
-                                                type="text"
-                                                name="coafSignatoryName"
-                                                value={formData.coafSignatoryName}
-                                                onChange={handleInputChange}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                                                required
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">
-                                                Signatory Position <span className="text-red-500">*</span>
-                                            </label>
-                                            <input
-                                                type="text"
-                                                name="coafSignatoryPosition"
-                                                value={formData.coafSignatoryPosition}
-                                                onChange={handleInputChange}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
                                                 required
                                             />
                                         </div>
