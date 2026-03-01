@@ -9,7 +9,6 @@ const departmentMap = {
     'Accounting': ['Accounting'],
     'Reports': ['Reports'],
     'Procurement': ['Procurement'],
-    'Supplies': ['Supplies'],
 };
 
 export default function HeadDashboard({ head, categories = [], status, unreadNotifications = 0, pendingCounts = {} }) {
@@ -21,7 +20,6 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
         const categoryKey = category.toLowerCase();
 
         if (categoryKey === 'procurement') return '/head/procurement/requests';
-        if (categoryKey === 'supplies') return '/head/supplies/requests';
         if (categoryKey === 'budgeting') return '/head/budget/liquidations';
 
         return '/head/requests';
@@ -39,7 +37,6 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
             'accounting': ['accounting'],
             'reports': ['reports'],
             'procurement': ['procurement'],
-            'supplies': ['supplies'],
         };
 
         const allowedDepts = deptMappings[categoryKey] || [categoryKey];
@@ -82,9 +79,7 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
                 unreadNotifications={unreadNotifications}
             />
 
-            {/* Main Content with Sidebar */}
             <div className="relative">
-                {/* VIEW Button - Hidden when toggle is open */}
                 {!showRequestToggle && (
                     <div className="flex justify-end px-8 pt-6">
                         <button
@@ -96,7 +91,6 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
                     </div>
                 )}
 
-                {/* Left Sidebar with Hamburger Menu - Fixed and Centered */}
                 <div className="fixed left-8 top-1/2 transform -translate-y-1/2 z-40">
                     <button onClick={toggleSideMenu} className={`w-14 h-14 bg-[#0a1b44] border border-white/10 rounded-lg flex flex-col justify-center items-center gap-1.5 hover:bg-opacity-80 transition-all ${sideMenuOpen ? 'opacity-0 invisible' : 'opacity-100 visible'}`}>
                         <span className="w-7 h-1 bg-white rounded"></span>
@@ -104,7 +98,6 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
                         <span className="w-7 h-1 bg-white rounded"></span>
                     </button>
 
-                    {/* Side Menu */}
                     {sideMenuOpen && (
                         <div className="absolute left-0 top-1/2 transform -translate-y-1/2 bg-white/40 backdrop-blur-lg rounded-3xl p-8 w-56 flex flex-col gap-6 shadow-2xl">
                             <button onClick={toggleSideMenu} className="absolute top-4 right-4 text-white font-black text-2xl hover:text-[#091538]">✕</button>
@@ -115,36 +108,33 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
                     )}
                 </div>
 
-                {/* Main Dashboard Grid */}
                 <main className="w-full px-8 py-16 flex items-center justify-center min-h-[calc(100vh-80px)]" style={{ fontFamily: "'Montserrat', sans-serif" }}>
                     <div className="flex gap-6 transition-all duration-500 w-full max-w-7xl">
                         <div className={`transition-all duration-500 flex-1 ${sideMenuOpen ? 'translate-x-24' : ''}`}>
                             <div className="grid grid-cols-2 gap-x-24 gap-y-24 w-full">
-                                {categories.map((category, i) => {
-                                    const hasAccess = canAccessDepartment(category);
+                                {filteredCategories.map((category, i) => {
                                     return (
                                         <div
                                             key={i}
                                             className="flex flex-col items-end"
                                             onClick={() => handleCategoryClick(category)}
                                         >
-                                        <div className={`w-full h-32 bg-white rounded-3xl shadow-2xl flex items-center justify-center transition-all ${
+                                            <div className={`w-full h-32 bg-white rounded-3xl shadow-2xl flex items-center justify-center transition-all ${
                                                 hasAccess 
                                                     ? 'hover:shadow-3xl cursor-pointer opacity-100' 
                                                     : 'hover:shadow-3xl cursor-pointer opacity-100'
                                             }`}>
-                                            <span className="text-[#091538] text-3xl tracking-widest text-center px-8 uppercase" style={{ fontWeight: '900', fontStyle: 'italic', fontFamily: "'Montserrat', sans-serif", WebkitTextStroke: '1.5px #091538', textShadow: '0 0 2px #091538', letterSpacing: '0.18em' }}>{category}</span>
+                                                <span className="text-[#091538] text-3xl tracking-widest text-center px-8 uppercase" style={{ fontWeight: '900', fontStyle: 'italic', fontFamily: "'Montserrat', sans-serif", WebkitTextStroke: '1.5px #091538', textShadow: '0 0 2px #091538', letterSpacing: '0.18em' }}>{category}</span>
+                                            </div>
+                                            <div className="px-6 py-1 rounded-b text-xs text-white uppercase tracking-widest mr-8 bg-gray-400" style={{ fontWeight: '900', fontStyle: 'italic', WebkitTextStroke: '0.3px #333', letterSpacing: '0.2em' }}>
+                                                {hasAccess ? `Requests: ${pendingCounts[category] ?? 0}` : 'Submit Request'}
+                                            </div>
                                         </div>
-                                        <div className="px-6 py-1 rounded-b text-xs text-white uppercase tracking-widest mr-8 bg-gray-400" style={{ fontWeight: '900', fontStyle: 'italic', WebkitTextStroke: '0.3px #333', letterSpacing: '0.2em' }}>
-                                            {hasAccess ? `Requests: ${pendingCounts[category] ?? 0}` : 'Submit Request'}
-                                        </div>
-                                    </div>
                                     );
                                 })}
                             </div>
                         </div>
 
-                        {/* Right Side - Sliding View Panel */}
                         <div className={`overflow-hidden transition-all duration-500 ease-out ${
                             showRequestToggle ? 'w-96 opacity-100' : 'w-0 opacity-0'
                         }`}>
@@ -170,8 +160,8 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
                                         <h3 className="font-bold text-white text-lg">Requests by Department</h3>
                                     </div>
                                     <div className="p-4 space-y-2 h-[480px] overflow-y-auto">
-                                        {categories.filter(canAccessDepartment).length > 0 ? (
-                                            categories.filter(canAccessDepartment).map((category) => (
+                                        {filteredCategories.filter(canAccessDepartment).length > 0 ? (
+                                            filteredCategories.filter(canAccessDepartment).map((category) => (
                                                 <div
                                                     key={category}
                                                     className="p-3 bg-gray-50 rounded-lg border-l-4 border-[#091538] hover:bg-gray-100 transition-colors"

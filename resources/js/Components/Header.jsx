@@ -387,11 +387,10 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                         <div className="divide-y divide-gray-100">
                             {notifications.length > 0 ? (
                                 notifications.map((notification) => {
-                                    const isApproved = notification.type === 'procurement_request_approved' || notification.type === 'request_approved' || notification.type === 'budget_request_approved' || notification.type === 'supplies_approved';
-                                    const isRejected = notification.type === 'procurement_request_rejected' || notification.type === 'request_rejected' || notification.type === 'budget_request_rejected' || notification.type === 'supplies_rejected';
+                                    const isApproved = notification.type === 'procurement_request_approved' || notification.type === 'request_approved' || notification.type === 'budget_request_approved';
+                                    const isRejected = notification.type === 'procurement_request_rejected' || notification.type === 'request_rejected' || notification.type === 'budget_request_rejected';
                                     const isLiquidation = notification.type === 'budget_liquidation_submitted';
-                                    const isSuppliesRequest = notification.type === 'supplies_request';
-                                    const hasDocument = notification.related_request_id && (isApproved || isRejected || notification.type === 'request_completed' || isLiquidation || isSuppliesRequest);
+                                    const hasDocument = notification.related_request_id && (isApproved || isRejected || notification.type === 'request_completed' || isLiquidation);
                                     const hasHeadNavigation = role === 'head' && !!notification.related_request_id;
                                     
                                     return (

@@ -22,7 +22,6 @@ export default function RegisterHead() {
         'Records',
         'Budget',
         'Accounting',
-        'Supplies',
         'Procurement',
     ];
 

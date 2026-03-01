@@ -1,4 +1,4 @@
-# Supplies Request System (RIS) - Complete Implementation
+# Complete Implementation
 
 ## Overview
 A complete Requisition and Issue Slip (RIS) request system has been implemented for the FAD application. This system allows employees to request supplies and enables supplies heads to review, approve, and reject requests with full notification and PDF generation capabilities.

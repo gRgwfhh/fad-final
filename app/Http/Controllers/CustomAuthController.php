@@ -112,26 +112,21 @@ class CustomAuthController extends Controller
         // Get real statistics from all request tables
         $hrRequests = DB::table('requests')->count();
         $procurementRequests = DB::table('procurement_requests')->count();
-        $suppliesRequests = DB::table('supplies_requests')->count();
         $budgetRequests = DB::table('budget_requests')->count();
         $accountingDocuments = DB::table('accounting_documents')->count();
-        $totalRequests = $hrRequests + $procurementRequests + $suppliesRequests + $budgetRequests + $accountingDocuments;
 
         $pendingRequests_count = DB::table('requests')->where('status', 'pending')->count() +
             DB::table('procurement_requests')->where('status', 'submitted')->count() +
-            DB::table('supplies_requests')->where('status', 'submitted')->count() +
             DB::table('budget_requests')->where('status', 'submitted')->count() +
             DB::table('accounting_documents')->where('status', 'submitted')->count();
 
         $completedRequests_count = DB::table('requests')->whereIn('status', ['approved', 'completed'])->count() +
             DB::table('procurement_requests')->where('status', 'approved')->count() +
-            DB::table('supplies_requests')->where('status', 'approved')->count() +
             DB::table('budget_requests')->where('status', 'approved')->count() +
             DB::table('accounting_documents')->where('status', 'approved')->count();
 
         $rejectedRequests_count = DB::table('requests')->where('status', 'rejected')->count() +
             DB::table('procurement_requests')->where('status', 'rejected')->count() +
-            DB::table('supplies_requests')->where('status', 'rejected')->count() +
             DB::table('budget_requests')->where('status', 'rejected')->count() +
             DB::table('accounting_documents')->where('status', 'rejected')->count();
 
@@ -181,20 +176,6 @@ class CustomAuthController extends Controller
             )
             ->get();
         $pendingRequests = array_merge($pendingRequests, $procPending->toArray());
-
-        // Supplies Requests
-        $supPending = DB::table('supplies_requests')
-            ->join('employees', 'supplies_requests.user_id', '=', 'employees.id')
-            ->where('supplies_requests.status', 'submitted')
-            ->select(
-                'supplies_requests.id',
-                'supplies_requests.created_at as submitted_at',
-                DB::raw("'Supplies RIS' as form_type"),
-                'employees.first_name',
-                'employees.last_name'
-            )
-            ->get();
-        $pendingRequests = array_merge($pendingRequests, $supPending->toArray());
 
         // Budget Requests
         $budPending = DB::table('budget_requests')
@@ -261,21 +242,6 @@ class CustomAuthController extends Controller
             )
             ->get();
         $completedRequests = array_merge($completedRequests, $procCompleted->toArray());
-
-        // Supplies Completed
-        $supCompleted = DB::table('supplies_requests')
-            ->join('employees', 'supplies_requests.user_id', '=', 'employees.id')
-            ->where('supplies_requests.status', 'approved')
-            ->select(
-                'supplies_requests.id',
-                'supplies_requests.created_at as submitted_at',
-                'supplies_requests.updated_at as completed_at',
-                DB::raw("'Supplies RIS' as form_type"),
-                'employees.first_name',
-                'employees.last_name'
-            )
-            ->get();
-        $completedRequests = array_merge($completedRequests, $supCompleted->toArray());
 
         // Budget Completed
         $budCompleted = DB::table('budget_requests')
@@ -344,21 +310,6 @@ class CustomAuthController extends Controller
             )
             ->get();
         $archivedRequests = array_merge($archivedRequests, $procArchived->toArray());
-
-        // Supplies Archived
-        $supArchived = DB::table('supplies_requests')
-            ->join('employees', 'supplies_requests.user_id', '=', 'employees.id')
-            ->where('supplies_requests.status', 'rejected')
-            ->select(
-                'supplies_requests.id',
-                'supplies_requests.created_at',
-                DB::raw("'Supplies RIS' as title"),
-                'supplies_requests.status',
-                'employees.first_name',
-                'employees.last_name'
-            )
-            ->get();
-        $archivedRequests = array_merge($archivedRequests, $supArchived->toArray());
 
         // Budget Archived
         $budArchived = DB::table('budget_requests')
@@ -610,15 +561,11 @@ class CustomAuthController extends Controller
         $procurementRequests = DB::table('procurement_requests')->where('employee_id', $id)
             ->select('id', 'title', DB::raw("'PR' as form_type"), 'status', 'created_at as date', 'rejection_reason')->get();
 
-        $suppliesRequests = DB::table('supplies_requests')->where('user_id', $id)
-            ->select('id', DB::raw("'Supplies Request' as title"), DB::raw("'RIS' as form_type"), 'status', 'created_at as date', 'rejection_reason')->get();
-
         // Combine and format for React
         $allRequests = collect()
             ->concat($generalRequests)
             ->concat($budgetRequests)
             ->concat($procurementRequests)
-            ->concat($suppliesRequests)
             ->map(function ($r) {
                 // Fix the status: if it's 'submitted', call it 'pending'
                 $finalStatus = ($r->status === 'submitted') ? 'pending' : $r->status;
@@ -765,12 +712,6 @@ class CustomAuthController extends Controller
             'place_of_birth' => $emp->place_of_birth ?? null,
             'profile_image' => $emp->profile_image ?? null,
         ];
-
-        // Get employee's supplies requests
-        $mySuppliesRequests = DB::table('supplies_requests')
-            ->where('user_id', $id)
-            ->orderBy('created_at', 'desc')
-            ->get();
 
         $notifRole = ($role === 'employee') ? 'employee' : 'head';
         $unreadCount = DB::table('notifications')
@@ -1145,10 +1086,6 @@ class CustomAuthController extends Controller
             ->count();
 
         $budgetPending = DB::table('budget_requests')
-            ->where('status', 'submitted')
-            ->count();
-
-        $suppliesPending = DB::table('supplies_requests')
             ->where('status', 'submitted')
             ->count();
 
@@ -1532,69 +1469,6 @@ class CustomAuthController extends Controller
         $suppliesPendingRequests = [];
         $suppliesApprovedRequests = [];
         $suppliesRejectedRequests = [];
-
-        if ($h->department === 'Supplies') {
-            $suppliesPendingRequests = DB::table('supplies_requests')
-                ->join('employees', 'supplies_requests.user_id', '=', 'employees.id')
-                ->where('supplies_requests.status', 'submitted')
-                ->select(
-                    'supplies_requests.id',
-                    'supplies_requests.ris_no',
-                    'supplies_requests.status',
-                    'supplies_requests.created_at as submitted_at',
-                    DB::raw("'Supplies RIS' as form_type"),
-                    DB::raw("'Supplies' as department"),
-                    'employees.first_name',
-                    'employees.last_name',
-                    'employees.email'
-                )
-                ->orderBy('supplies_requests.created_at', 'desc')
-                ->get()
-                ->map(function ($req) {
-                    return (array) $req;
-                });
-
-            $suppliesApprovedRequests = DB::table('supplies_requests')
-                ->join('employees', 'supplies_requests.user_id', '=', 'employees.id')
-                ->where('supplies_requests.status', 'approved')
-                ->select(
-                    'supplies_requests.id',
-                    'supplies_requests.ris_no',
-                    'supplies_requests.status',
-                    'supplies_requests.created_at as submitted_at',
-                    'supplies_requests.updated_at',
-                    DB::raw("'Supplies RIS' as form_type"),
-                    DB::raw("'Supplies' as department"),
-                    'employees.first_name',
-                    'employees.last_name',
-                    'employees.email'
-                )
-                ->orderBy('supplies_requests.updated_at', 'desc')
-                ->get()
-                ->map(function ($req) {
-                    return (array) $req;
-                });
-
-            $suppliesRejectedRequests = DB::table('supplies_requests')
-                ->join('employees', 'supplies_requests.user_id', '=', 'employees.id')
-                ->where('supplies_requests.status', 'rejected')
-                ->select(
-                    'supplies_requests.id',
-                    'supplies_requests.ris_no',
-                    'supplies_requests.status',
-                    'supplies_requests.created_at as submitted_at',
-                    DB::raw("'Supplies RIS' as form_type"),
-                    DB::raw("'Supplies' as department"),
-                    'employees.first_name',
-                    'employees.last_name',
-                    'employees.email'
-                )
-                ->orderBy('supplies_requests.updated_at', 'desc')
-                ->get()
-                ->map(function ($req) {
-                    return (array) $req;
-                });
-        }
 
         // Merge HR, procurement, budget, and supplies requests
         $pendingRequests = array_merge(

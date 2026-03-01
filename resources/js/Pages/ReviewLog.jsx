@@ -8,7 +8,6 @@ export default function ReviewLog({ head, reviewLogData = [] }) {
     const formsByDepartment = {
         'Human Resources': ['Employee Request'],
         'Procurement': ['Procurement Request', 'PO Form'],
-        'Supplies': ['Requisition and Issue Slip'],
         'Budget': ['Budget Request', 'Fund Transfer'],
         'Accounting': ['Accounting Document', 'Payment Voucher'],
     };

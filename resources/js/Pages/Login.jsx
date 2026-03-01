@@ -11,6 +11,11 @@ export default function Login() {
 
         const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
+        if (!token) {
+            setError('CSRF token not found. Please refresh the page and try again.');
+            return;
+        }
+
         try {
             const res = await fetch('/custom-login', {
                 method: 'POST',
@@ -36,7 +41,7 @@ export default function Login() {
 
             setError('Login failed. Please try again.');
         } catch (err) {
-            setError('Login failed. Please try again.');
+            setError('An unexpected error occurred. Please try again later.');
         }
     };
 

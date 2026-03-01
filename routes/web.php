@@ -43,7 +43,6 @@ Route::get('/request', [CustomAuthController::class, 'requestForm'])->name('requ
 
 Route::get('/employee/human-resources/request', [CustomAuthController::class, 'employeeHumanResourcesRequest'])->name('employee.hr.request');
 Route::get('/employee/procurement/request', [CustomAuthController::class, 'employeeProcurementRequest'])->name('employee.procurement.request');
-Route::get('/employee/supplies/request', [CustomAuthController::class, 'employeeSuppliesRequest'])->name('employee.supplies.request');
 Route::get('/employee/budget/request', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request');
 Route::get('/employee/budget/request/{requestId?}', [CustomAuthController::class, 'employeeBudgetRequest']);
 Route::get('/employee/budget/request/{requestId?}', [CustomAuthController::class, 'employeeBudgetRequest'])->name('employee.budget.request.detail');
@@ -122,13 +121,6 @@ Route::post('/rfq/submit', [App\Http\Controllers\RFQController::class, 'submitRe
 Route::post('/rfq/approve', [App\Http\Controllers\RFQController::class, 'approveRequest'])->name('rfq.approve');
 Route::post('/rfq/reject', [App\Http\Controllers\RFQController::class, 'rejectRequest'])->name('rfq.reject');
 Route::get('/head/rfq/requests', [App\Http\Controllers\CustomAuthController::class, 'headRFQRequests'])->name('head.rfq.requests');
-
-// Supplies routes
-Route::post('/supplies/submit', [App\Http\Controllers\SuppliesController::class, 'submitRequest'])->name('supplies.submit');
-Route::post('/supplies/approve', [App\Http\Controllers\SuppliesController::class, 'approveRequest'])->name('supplies.approve');
-Route::post('/supplies/reject', [App\Http\Controllers\SuppliesController::class, 'rejectRequest'])->name('supplies.reject');
-Route::get('/supplies/details/{id}', [App\Http\Controllers\SuppliesController::class, 'getRequestDetails'])->name('supplies.details');
-Route::get('/head/supplies/requests', [App\Http\Controllers\SuppliesController::class, 'getSuppliesRequests'])->name('head.supplies.requests');
 
 // Budget routes
 Route::post('/budget/submit', [App\Http\Controllers\BudgetController::class, 'submitRequest'])->name('budget.submit');

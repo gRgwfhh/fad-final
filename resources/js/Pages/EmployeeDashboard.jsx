@@ -31,9 +31,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
     );
 };
     
-
-    // Helper to determine if request is RIS
-    const isRisRequest = (req) => req?.form_type === 'Supplies Request' || req?.title?.toLowerCase().includes('ris') || req?.requestType === 'ris';
     
     // Use state for requests to enable real-time updates
     const [approved, setApproved] = useState(approvedRequests);
@@ -334,12 +331,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                     <span className="font-black text-[#091538] text-2xl uppercase tracking-tight">Budget</span>
                                 </Link>
                                 <Link
-                                    href="/employee/supplies/request"
-                                    className="w-full max-w-[420px] h-[120px] bg-white rounded-[20px] shadow-2xl flex items-center justify-center relative transition-all hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-blue-200"
-                                >
-                                    <span className="font-black text-[#091538] text-2xl uppercase tracking-tight">Supplies</span>
-                                </Link>
-                                <Link
                                     href="/employee/accounting/request"
                                     className="w-full max-w-[420px] h-[120px] bg-white rounded-[20px] shadow-2xl flex items-center justify-center relative transition-all hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-blue-200"
                                 >
@@ -413,8 +404,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
         ? 'border-blue-500'
         : req.form_type === 'HR Request'
             ? 'border-purple-500'
-            : req.form_type === 'RIS Request'
-                ? 'border-orange-500'
                 : 'border-yellow-500'
 }`}
                                                     >
@@ -427,11 +416,9 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
         ? 'bg-blue-100 text-blue-700'
         : req.form_type === 'HR Request'
             ? 'bg-purple-100 text-purple-700'
-            : req.form_type === 'RIS Request'
-                ? 'bg-orange-100 text-orange-700'
                 : 'bg-gray-200 text-gray-500'
 }`}>
-    {isPcvRequest(req) ? 'PCV' : req.form_type === 'HR Request' ? 'HR' : req.form_type === 'RIS Request' ? 'RIS' : req.form_type}
+    {isPcvRequest(req) ? 'PCV' : req.form_type === 'HR Request' ? 'HR' : req.form_type}
 </span>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
@@ -470,8 +457,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
         ? 'border-blue-500'
         : req.form_type === 'HR Request'
             ? 'border-purple-500'
-            : req.form_type === 'RIS Request'
-                ? 'border-orange-500'
                 : 'border-yellow-500'
 }`}
                                                     >
@@ -484,11 +469,9 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
         ? 'bg-blue-100 text-blue-700'
         : req.form_type === 'HR Request'
             ? 'bg-purple-100 text-purple-700'
-            : req.form_type === 'RIS Request'
-                ? 'bg-orange-100 text-orange-700'
                 : 'bg-gray-200 text-gray-500'
 }`}>
-    {isPcvRequest(req) ? 'PCV' : req.form_type === 'HR Request' ? 'HR' : req.form_type === 'RIS Request' ? 'RIS' : req.form_type}
+    {isPcvRequest(req) ? 'PCV' : req.form_type === 'HR Request' ? 'HR' : req.form_type}
 </span>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
@@ -527,8 +510,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                     ? 'border-blue-500'
                     : req.form_type === 'HR Request'
                         ? 'border-purple-500'
-                        : req.form_type === 'RIS Request'
-                            ? 'border-orange-500'
                             : 'border-yellow-500'
             }`}
                                                     >
@@ -541,11 +522,9 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                     ? 'bg-blue-100 text-blue-700'
                     : req.form_type === 'HR Request'
                         ? 'bg-purple-100 text-purple-700'
-                        : req.form_type === 'RIS Request'
-                            ? 'bg-orange-100 text-orange-700'
                             : 'bg-gray-200 text-gray-500'
             }`}>
-                                                                { req.form_type === 'HR Request' ? 'HR' : req.form_type === 'PCV Request' ? 'PCV' : req.form_type === 'RIS Request' ? 'RIS' : req.form_type}
+                                                                { req.form_type === 'HR Request' ? 'HR' : req.form_type === 'PCV Request' ? 'PCV' : req.form_type}
                                                             </span>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
@@ -581,8 +560,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                 ? 'border-blue-500'
                                 : req.form_type === 'HR Request'
                                 ? 'border-purple-500'
-                                : req.form_type === 'RIS Request'
-                                ? 'border-orange-500'
                                 : 'border-yellow-500'
                         }`}
                                                     >
@@ -595,8 +572,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                     ? 'bg-blue-100 text-blue-700'
                                     : req.form_type === 'HR Request'
                                     ? 'bg-purple-100 text-purple-700'
-                                    : req.form_type === 'RIS Request'
-                                    ? 'bg-orange-100 text-orange-700'
                                     : 'bg-gray-200 text-gray-500'
                             }`}>
                                                                 {req.form_type}
@@ -635,8 +610,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                 ? 'border-blue-500'
                                 : req.form_type === 'HR Request'
                                 ? 'border-purple-500'
-                                : req.form_type === 'RIS Request'
-                                ? 'border-orange-500'
                                 : 'border-yellow-500'
                         }`}
                                                     >
@@ -649,8 +622,6 @@ export default function EmployeeDashboard({ employee, status, unreadNotification
                                     ? 'bg-blue-100 text-blue-700'
                                     : req.form_type === 'HR Request'
                                     ? 'bg-purple-100 text-purple-700'
-                                    : req.form_type === 'RIS Request'
-                                    ? 'bg-orange-100 text-orange-700'
                                     : 'bg-gray-200 text-gray-500'
                             }`}>
                                                                 {req.form_type}

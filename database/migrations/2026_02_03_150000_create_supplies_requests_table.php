@@ -9,12 +9,10 @@ return new class extends Migration
     /**
      * Run the migrations.
      */
-    public function up(): void
-    {
+    public function up(): void    {
         Schema::create('supplies_requests', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('user_id')->index();
-            $table->string('ris_no')->unique();
             $table->string('entity_name');
             $table->string('division');
             $table->string('office');
