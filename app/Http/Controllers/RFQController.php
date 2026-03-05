@@ -8,6 +8,45 @@ use Inertia\Inertia;
 
 class RFQController extends Controller
 {
+    public function checkSubmissionStatus(Request $request, $procurementRequestId)
+    {
+        if ($request->session()->get('role') !== 'employee') {
+            return response()->json(['success' => false, 'error' => 'Unauthorized'], 403);
+        }
+
+        $id = $request->session()->get('user_id');
+        $employeeRecord = DB::table('employees')->where('id', $id)->first();
+
+        if (!$employeeRecord) {
+            return response()->json(['success' => false, 'error' => 'Employee not found'], 404);
+        }
+
+        $procurementRequest = DB::table('procurement_requests')
+            ->where('id', $procurementRequestId)
+            ->where('employee_id', $employeeRecord->id)
+            ->where('status', 'approved')
+            ->first();
+
+        if (!$procurementRequest) {
+            return response()->json(['success' => false, 'error' => 'Approved procurement request not found'], 404);
+        }
+
+        $existingActiveRfq = DB::table('rfq')
+            ->where('procurement_request_id', $procurementRequestId)
+            ->where('employee_id', $employeeRecord->id)
+            ->whereIn('status', ['pending', 'approved'])
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->first(['status', 'rfq_number']);
+
+        return response()->json([
+            'success' => true,
+            'has_submitted_rfq' => (bool) $existingActiveRfq,
+            'rfq_status' => $existingActiveRfq->status ?? null,
+            'rfq_number' => $existingActiveRfq->rfq_number ?? null,
+        ]);
+    }
+
     public function showForm(Request $request, $procurementRequestId)
     {
         if ($request->session()->get('role') !== 'employee') {
@@ -31,10 +70,21 @@ class RFQController extends Controller
             return redirect('/employee_dashboard')->with('error', 'Approved procurement request not found');
         }
 
+        $existingActiveRfq = DB::table('rfq')
+            ->where('procurement_request_id', $procurementRequestId)
+            ->where('employee_id', $employeeRecord->id)
+            ->whereIn('status', ['pending', 'approved'])
+            ->exists();
+
+        if ($existingActiveRfq) {
+            return redirect('/employee_dashboard')->with('error', 'An RFQ is already submitted for this approved request. You can only resubmit if it was rejected.');
+        }
+
         $unreadNotifications = DB::table('notifications')
             ->where('recipient_id', $id)
             ->where('recipient_role', 'employee')
             ->where('is_read', false)
+            ->where('created_at', '>=', now()->subDays(14))
             ->count();
 
         return Inertia::render('Employee/RequestForQuotation', [
@@ -79,6 +129,19 @@ class RFQController extends Controller
 
             if (!$procurementRequest) {
                 return response()->json(['success' => false, 'error' => 'Procurement request not found or not approved'], 404);
+            }
+
+            $existingActiveRfq = DB::table('rfq')
+                ->where('procurement_request_id', $procurementRequestId)
+                ->where('employee_id', $employeeRecord->id)
+                ->whereIn('status', ['pending', 'approved'])
+                ->exists();
+
+            if ($existingActiveRfq) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'You already have a pending or approved RFQ for this approved request. You can only submit again if the RFQ was rejected.',
+                ], 422);
             }
 
             // Generate RFQ number (RFQ-YYYY-MM-XXX)

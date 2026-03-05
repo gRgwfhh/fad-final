@@ -5,6 +5,8 @@ import Header from '../../Components/Header';
 
 export default function AccountingRequest({ employee, unreadNotifications = 0, role = 'employee' }) {
     const [activeForm, setActiveForm] = useState('coaf'); // coaf or cnpca
+    const [successMessage, setSuccessMessage] = useState('');
+    const [errorMessage, setErrorMessage] = useState('');
 
     const [formData, setFormData] = useState({
         // Certificate of Availability of Funds (COAF)
@@ -37,9 +39,25 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
         }));
     };
 
+    const handleAmountChange = (e) => {
+        const rawValue = e.target.value;
+        const sanitizedValue = rawValue
+            .replace(/[^\d.]/g, '')
+            .replace(/(\..*)\./g, '$1');
+
+        const [wholePart, decimalPart] = sanitizedValue.split('.');
+        const finalValue = decimalPart !== undefined
+            ? `${wholePart}.${decimalPart.slice(0, 2)}`
+            : wholePart;
+
+        setFormData(prev => ({
+            ...prev,
+            coafTotalAmount: finalValue,
+        }));
+    };
+
     const handleSubmit = (e) => {
         e.preventDefault();
-        console.log('Submitting form data:', formData);
 
         const submitData = activeForm === 'coaf' 
             ? {
@@ -54,21 +72,32 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                 employeeName: formData.cnpcaEmployeeName,
                 employeePosition: formData.cnpcaEmployeePosition,
                 issuedDate: formData.cnpcaIssuedDate,
-                signatoryName: formData.cnpcaSignatoryName,
-                signatoryPosition: formData.cnpcaSignatoryPosition,
                 issuedPlace: formData.cnpcaIssuedPlace,
             };
 
-        console.log('Prepared submission data:', submitData);
-
         router.post('/accounting/submit', submitData, {
             onSuccess: () => {
-                alert(`${activeForm === 'coaf' ? 'Certificate of Availability of Funds' : 'Certification of No Pending Cash Advance'} submitted successfully!`);
-                window.location.href = '/employee_dashboard';
+                const message = activeForm === 'coaf'
+                    ? 'Certificate of Availability of Funds submitted successfully!'
+                    : 'Certification of No Pending Cash Advance submitted successfully!';
+                setSuccessMessage(message);
+                setErrorMessage('');
+                setTimeout(() => {
+                    router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard');
+                }, 2000);
             },
             onError: (errors) => {
-                console.error('Submission errors:', errors);
-                alert('Failed to submit the form. Please check the fields and try again.');
+                const firstError = errors ? Object.values(errors)[0] : null;
+                if (Array.isArray(firstError) && firstError.length > 0) {
+                    setErrorMessage(firstError[0]);
+                } else if (typeof firstError === 'string') {
+                    setErrorMessage(firstError);
+                } else {
+                    setErrorMessage('Failed to submit the form. Please check the fields and try again.');
+                }
+
+                setSuccessMessage('');
+                setTimeout(() => setErrorMessage(''), 3000);
             }
         });
     };
@@ -84,6 +113,18 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                     accountLabel={role === 'head' ? 'Head Account' : 'Employee Account'}
                     unreadNotifications={unreadNotifications}
                 />
+
+                {successMessage && (
+                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
+                        {successMessage}
+                    </div>
+                )}
+
+                {errorMessage && (
+                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-red-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
+                        {errorMessage}
+                    </div>
+                )}
 
                 <main className="w-full px-10 py-12">
                     <div className="bg-white rounded-3xl shadow-2xl p-8">
@@ -169,9 +210,11 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                                                 type="text"
                                                 name="coafTotalAmount"
                                                 value={formData.coafTotalAmount}
-                                                onChange={handleInputChange}
+                                                onChange={handleAmountChange}
+                                                inputMode="decimal"
+                                                pattern="^\d+(\.\d{1,2})?$"
                                                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                                                placeholder="₱0.00"
+                                                placeholder="0.00"
                                                 required
                                             />
                                         </div>

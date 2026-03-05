@@ -115,7 +115,14 @@ class RequestController extends Controller
         // Log the action
         AuditLogger::log($role, $userName, 'Approve Request', $userEmail, "Approved request #{$req->id} from {$employeeName}");
 
-        return response()->json(['success' => true, 'message' => 'Request approved successfully']);
+        return response()->json([
+            'success' => true,
+            'message' => 'Request approved successfully',
+            'redirect_url' => route('head.requests', [
+                'request_id' => $validated['request_id'],
+                'tab' => 'approved',
+            ])
+        ]);
     }
 
     /**

@@ -4,6 +4,10 @@ import { ArrowLeft } from 'lucide-react';
 import Header from '../Components/Header';
 
 export default function ReviewLog({ head, reviewLogData = [] }) {
+    const displayDepartmentName = (department) => (
+        String(department || '').toLowerCase() === 'budgeting' ? 'Budget' : department
+    );
+
     // Map form names by department
     const formsByDepartment = {
         'Human Resources': ['Employee Request'],
@@ -13,7 +17,7 @@ export default function ReviewLog({ head, reviewLogData = [] }) {
     };
 
     // Get forms for this head's department
-    const departmentForms = formsByDepartment[head.department] || [];
+    const departmentForms = formsByDepartment[displayDepartmentName(head.department)] || [];
 
     // State for filters
     const [actionTypeFilter, setActionTypeFilter] = useState('');
@@ -128,7 +132,7 @@ export default function ReviewLog({ head, reviewLogData = [] }) {
                                 <h1 className="text-white text-2xl font-bold">Review Log</h1>
                                 {head.department && (
                                     <p className="text-gray-300 text-sm mt-1">
-                                        Showing records for: <span className="font-semibold text-white">{head.department}</span> Department
+                                        Showing records for: <span className="font-semibold text-white">{displayDepartmentName(head.department)}</span> Department
                                     </p>
                                 )}
                             </div>

@@ -266,22 +266,43 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                 setNotificationOpen(false);
                 
                 if (role === 'employee') {
-                    // For employees, check if the notification is about an approved/rejected request
-                    if (notification.type === 'procurement_request_approved' || 
-                        notification.type === 'procurement_request_rejected' ||
-                        notification.type === 'request_approved' ||
-                        notification.type === 'request_rejected' ||
-                        notification.type === 'request_completed') {
-                        // Navigate to the document viewer
-                        router.visit(`/employee/document/${notification.related_request_id}`);
-                    } else {
-                        router.visit('/employee_dashboard');
-                    }
-                } else if (role === 'head') {
-                    router.visit(`/head/requests?request_id=${notification.related_request_id}`);
-                } else {
-                    router.visit('/employee_dashboard');
-                }
+
+    // ✅ PCV APPROVED → go to LIQUIDATION PAGE
+    if (
+        notification.type === 'budget_request_approved' ||
+        notification.type === 'request_approved'
+    ) {
+        router.visit(`/employee/budget/request/${notification.related_request_id}`);
+    }
+
+    // ❌ OTHER REQUESTS → go to document viewer
+    else if (
+        notification.type === 'procurement_request_approved' || 
+        notification.type === 'procurement_request_rejected' ||
+        notification.type === 'request_rejected' ||
+        notification.type === 'request_completed'
+    ) {
+        router.visit(`/employee/document/${notification.related_request_id}`);
+    }
+
+    else {
+        router.visit('/employee_dashboard');
+    }
+} else if (role === 'head') {
+    const rawType = String(notification.type || '').toLowerCase();
+    const isLiquidationNotification = rawType.includes('liquidation');
+    const isApprovedNotification = rawType.includes('approved');
+    const isRejectedNotification = rawType.includes('rejected') || rawType.includes('declined');
+    const notificationType = encodeURIComponent(notification.type || '');
+    const targetTab = isLiquidationNotification
+        ? 'liquidations'
+        : isApprovedNotification
+            ? 'approved'
+            : isRejectedNotification
+                ? 'rejected'
+                : 'pending';
+    router.visit(`/head/requests?tab=${targetTab}&request_id=${notification.related_request_id}&notification_type=${notificationType}`);
+}
             }
         } catch (error) {
             console.error('Error marking notification as read:', error);

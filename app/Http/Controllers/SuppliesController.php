@@ -233,6 +233,7 @@ class SuppliesController extends Controller
                 ->where('recipient_role', 'head')
                 ->where('recipient_id', $userId)
                 ->where('is_read', false)
+                ->where('created_at', '>=', now()->subDays(14))
                 ->count();
 
             return Inertia::render('Head/SuppliesRequests', [

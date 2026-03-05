@@ -66,6 +66,11 @@ Route::post('/notifications/read-all', [CustomAuthController::class, 'markAllNot
 
 // Employee view approved document
 Route::get('/employee/document/{requestId}', [CustomAuthController::class, 'viewApprovedDocument'])->name('employee.view.document');
+Route::get('/api/employee/approved-request/{requestId}', [CustomAuthController::class, 'getEmployeeApprovedRequest'])->name('employee.approved-request');
+Route::get('/api/employee/approved-pr/{requestId}', [CustomAuthController::class, 'getEmployeeApprovedPr'])->name('employee.approved-pr');
+Route::get('/api/employee/approved-rfq/{requestId}', [CustomAuthController::class, 'getEmployeeApprovedRfq'])->name('employee.approved-rfq');
+Route::get('/api/employee/approved-pcv/{pcvId}', [CustomAuthController::class, 'getEmployeeApprovedPcv'])->name('employee.approved-pcv');
+Route::get('/api/employee/approved-conpca/{requestId}', [CustomAuthController::class, 'getEmployeeApprovedConpca'])->name('employee.approved-conpca');
 
 // Custom forgot password (heads -> employees)
 Route::get('/forgot-password-custom', function () {
@@ -117,6 +122,7 @@ Route::get('/head/procurement/requests', [App\Http\Controllers\CustomAuthControl
 
 // RFQ routes
 Route::get('/employee/rfq/create/{procurementRequestId}', [App\Http\Controllers\RFQController::class, 'showForm'])->name('rfq.create');
+Route::get('/employee/rfq/status/{procurementRequestId}', [App\Http\Controllers\RFQController::class, 'checkSubmissionStatus'])->name('rfq.status');
 Route::post('/rfq/submit', [App\Http\Controllers\RFQController::class, 'submitRequest'])->name('rfq.submit');
 Route::post('/rfq/approve', [App\Http\Controllers\RFQController::class, 'approveRequest'])->name('rfq.approve');
 Route::post('/rfq/reject', [App\Http\Controllers\RFQController::class, 'rejectRequest'])->name('rfq.reject');

@@ -62,7 +62,7 @@ class BudgetController extends Controller
                 'total_amount_granted' => '',
                 'or_invoice_no' => '',
                 'amount_refunded' => '',
-                'status' => 'submitted',
+                'status' => 'pending',
                 'created_at' => now(),
                 'updated_at' => now(),
             ];
@@ -113,6 +113,11 @@ class BudgetController extends Controller
             ]);
 
             $userId = $request->session()->get('user_id');
+            $budgetHead = DB::table('heads')
+                ->where('id', $userId)
+                ->select('first_name', 'last_name')
+                ->first();
+            $budgetHeadName = trim((($budgetHead->first_name ?? '') . ' ' . ($budgetHead->last_name ?? '')));
             
             // Retry logic for handling concurrent approvals
             $maxRetries = 5;
@@ -122,7 +127,7 @@ class BudgetController extends Controller
             while ($retryCount < $maxRetries) {
                 try {
                     // Use atomic transaction to prevent race conditions and duplicate PCV numbers
-                    $result = DB::transaction(function () use ($validated, $userId) {
+                    $result = DB::transaction(function () use ($validated, $userId, $budgetHeadName) {
                         // 1. Lock the specific record being updated to prevent concurrent modifications
                         $budgetRequest = DB::table('budget_requests')
                             ->where('id', $validated['request_id'])
@@ -133,9 +138,13 @@ class BudgetController extends Controller
                             throw new \Exception('Budget request not found');
                         }
 
-                        // Check if already approved
-                        if ($budgetRequest->status === 'approved') {
-                            throw new \Exception('This request has already been approved');
+                        // Enforce valid transition: pending -> approved only
+                        if ($budgetRequest->status === 'liquidated') {
+                            throw new \Exception('This request is already liquidated and can no longer be edited');
+                        }
+
+                        if ($budgetRequest->status !== 'pending') {
+                            throw new \Exception('Only pending requests can be approved');
                         }
 
                         // 2. Generate unique PCV number with format: PCV-CCCC-YYYY-MM-SSSS
@@ -157,7 +166,7 @@ class BudgetController extends Controller
                             ->whereYear('created_at', $year)
                             ->whereMonth('created_at', $month)
                             ->whereNotNull('pcv_no')
-                            ->where('pcv_no', '!=', 'PENDING%')
+                            ->where('pcv_no', 'not like', 'PENDING-%')
                             ->lockForUpdate()
                             ->first();
 
@@ -183,6 +192,8 @@ class BudgetController extends Controller
                                 'fund_cluster' => $validated['fund_cluster'],
                                 'status' => 'approved',
                                 'approved_by_id' => $userId,
+                                'paid_by_name' => $budgetHeadName !== '' ? $budgetHeadName : $budgetRequest->paid_by_name,
+                                'paid_by_position' => $budgetHeadName !== '' ? 'Budget Head' : $budgetRequest->paid_by_position,
                                 'approval_notes' => $validated['notes'],
                                 'updated_at' => now(),
                             ]);
@@ -247,6 +258,22 @@ class BudgetController extends Controller
             ]);
 
             $userId = $request->session()->get('user_id');
+
+            $budgetRequest = DB::table('budget_requests')
+                ->where('id', $validated['request_id'])
+                ->first();
+
+            if (! $budgetRequest) {
+                throw new \Exception('Budget request not found');
+            }
+
+            if ($budgetRequest->status === 'liquidated') {
+                throw new \Exception('This request is already liquidated and can no longer be edited');
+            }
+
+            if ($budgetRequest->status !== 'pending') {
+                throw new \Exception('Only pending requests can be rejected');
+            }
 
             // Update budget request status
             DB::table('budget_requests')
@@ -316,6 +343,10 @@ class BudgetController extends Controller
                 return redirect()->back()->with('error', 'Request is not approved yet.');
             }
 
+            if ($budgetRequest->status === 'liquidated') {
+                return redirect()->back()->with('error', 'This request is already liquidated and can no longer be edited.');
+            }
+
             DB::table('budget_requests')
                 ->where('id', $validated['request_id'])
                 ->update([
@@ -378,6 +409,7 @@ class BudgetController extends Controller
                 ->where('recipient_role', 'head')
                 ->where('recipient_id', $userId)
                 ->where('is_read', false)
+                ->where('created_at', '>=', now()->subDays(14))
                 ->count();
 
             return Inertia::render('Head/BudgetRequests', [
@@ -401,6 +433,22 @@ class BudgetController extends Controller
                 return redirect()->back()->with('error', 'Budget request not found');
             }
 
+            $budgetHeadName = '';
+            if (!empty($budgetRequest->approved_by_id)) {
+                $budgetHead = DB::table('heads')
+                    ->where('id', $budgetRequest->approved_by_id)
+                    ->select('first_name', 'last_name')
+                    ->first();
+
+                if ($budgetHead) {
+                    $budgetHeadName = trim((($budgetHead->first_name ?? '') . ' ' . ($budgetHead->last_name ?? '')));
+                }
+            }
+
+            $pettyCashCustodianName = $budgetHeadName !== ''
+                ? $budgetHeadName
+                : ($budgetRequest->paid_by_name ?: $budgetRequest->approved_by_name);
+
             return response()->json([
                 'id' => $budgetRequest->id,
                 'pcv_no' => $budgetRequest->pcv_no,
@@ -417,8 +465,9 @@ class BudgetController extends Controller
                 'requested_by_position' => $budgetRequest->requested_by_position,
                 'approved_by_name' => $budgetRequest->approved_by_name,
                 'approved_by_position' => $budgetRequest->approved_by_position,
-                'paid_by_name' => $budgetRequest->paid_by_name,
+                'paid_by_name' => $pettyCashCustodianName,
                 'paid_by_position' => $budgetRequest->paid_by_position,
+                'petty_cash_custodian_name' => $pettyCashCustodianName,
                 'cash_received_by' => $budgetRequest->cash_received_by,
                 'payee_name' => $budgetRequest->payee_name,
                 'payee_date' => $budgetRequest->payee_date,
@@ -465,6 +514,7 @@ class BudgetController extends Controller
                 ->where('recipient_role', 'head')
                 ->where('recipient_id', $userId)
                 ->where('is_read', false)
+                ->where('created_at', '>=', now()->subDays(14))
                 ->count();
 
             return Inertia::render('Head/BudgetLiquidations', [

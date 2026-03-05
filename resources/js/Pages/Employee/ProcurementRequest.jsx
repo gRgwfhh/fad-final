@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 
@@ -28,8 +28,6 @@ const createEmptyItem = () => ({
 
 export default function ProcurementRequest({ employee, unreadNotifications = 0, role = 'employee' }) {
     const [activeForm, setActiveForm] = useState('PR');
-    const [unitSearchOpen, setUnitSearchOpen] = useState({});
-    const [unitSearchText, setUnitSearchText] = useState({});
     const [formData, setFormData] = useState({
         department: 'DMW-X',
         section: 'FAD',
@@ -48,6 +46,10 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
             designation: '',
         },
     });
+    const [successMessage, setSuccessMessage] = useState('');
+    const [errorMessage, setErrorMessage] = useState('');
+
+    const normalizeValue = (value) => String(value ?? '').trim();
 
     const handleItemChange = (index, key, value) => {
         const updatedItems = [...formData.items];
@@ -92,6 +94,20 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
             },
         }));
     }, [employee]);
+
+    useEffect(() => {
+        if (successMessage) {
+            const timer = setTimeout(() => setSuccessMessage(''), 3000);
+            return () => clearTimeout(timer);
+        }
+    }, [successMessage]);
+
+    useEffect(() => {
+        if (errorMessage) {
+            const timer = setTimeout(() => setErrorMessage(''), 3000);
+            return () => clearTimeout(timer);
+        }
+    }, [errorMessage]);
 
     const handleAddRfqRow = () => {
         const nextSeq = formData.rfqData.items.length + 1;
@@ -163,29 +179,34 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
             return;
         }
 
-        if (!formData.purpose) {
+        if (!normalizeValue(formData.purpose)) {
             alert('Please fill in the Purpose field.');
             return;
         }
 
-        // Check if at least one item is filled
-        const hasItems = formData.items.some(item => 
-            item.description || item.quantity || item.unitCost
-        );
-
-        if (!hasItems) {
+        if (!Array.isArray(formData.items) || formData.items.length === 0) {
             alert('Please add at least one item to the purchase request.');
             return;
         }
 
-        // Validate that all items have unit, description, quantity, and unit cost
-        const invalidItems = formData.items.filter(item => 
-            (item.description || item.quantity || item.unitCost) && 
-            (!item.unit || !item.description || !item.quantity || !item.unitCost)
+        const invalidRequiredItemIndex = formData.items.findIndex((item) =>
+            !normalizeValue(item.unit) ||
+            !normalizeValue(item.description) ||
+            !normalizeValue(item.quantity)
         );
 
-        if (invalidItems.length > 0) {
-            alert('Please fill in all required fields (Unit, Description, Quantity, Unit Cost) for each item.');
+        if (invalidRequiredItemIndex !== -1) {
+            alert(`Please fill in all required item fields (Unit, Item Description, Quantity) in row ${invalidRequiredItemIndex + 1}.`);
+            return;
+        }
+
+        const invalidQuantityIndex = formData.items.findIndex((item) => {
+            const quantity = Number(item.quantity);
+            return !Number.isFinite(quantity) || quantity <= 0;
+        });
+
+        if (invalidQuantityIndex !== -1) {
+            alert(`Quantity must be greater than 0 in row ${invalidQuantityIndex + 1}.`);
             return;
         }
 
@@ -193,6 +214,9 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
         const year = new Date().getFullYear();
         const itemsWithStockNo = formData.items.map((item, index) => ({
             ...item,
+            unit: normalizeValue(item.unit),
+            description: normalizeValue(item.description),
+            quantity: normalizeValue(item.quantity),
             stockNo: `PR-${year}-${String(index + 1).padStart(4, '0')}`
         }));
 
@@ -208,7 +232,7 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
                     department: formData.department,
                     section: formData.section,
                     request_date: formData.date,
-                    purpose: formData.purpose,
+                    purpose: normalizeValue(formData.purpose),
                     items: itemsWithStockNo,
                     requested_by: formData.requestedBy,
                     approved_by: formData.approvedBy,
@@ -218,15 +242,20 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
             const result = await response.json();
             
             if (result.success) {
-                alert('Purchase Request submitted successfully!');
+                setSuccessMessage('Purchase Request submitted successfully!');
+                setErrorMessage('');
                 // Redirect to dashboard
-                window.location.href = '/employee_dashboard';
+                setTimeout(() => {
+                    window.location.href = '/employee_dashboard';
+                }, 2000);
             } else {
-                alert('Error submitting request: ' + (result.error || 'Unknown error'));
+                setErrorMessage('Error submitting request: ' + (result.error || 'Unknown error'));
+                setSuccessMessage('');
             }
         } catch (error) {
             console.error('Error:', error);
-            alert('Error submitting request. Please try again.');
+            setErrorMessage('Error submitting request. Please try again.');
+            setSuccessMessage('');
         }
     };
 
@@ -247,8 +276,20 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
                     unreadNotifications={unreadNotifications}
                 />
 
-                <main className="w-full px-8 py-10">
-                    <div className="bg-white rounded-3xl shadow-2xl p-8">
+                {successMessage && (
+                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-green-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
+                        {successMessage}
+                    </div>
+                )}
+
+                {errorMessage && (
+                    <div className="fixed top-5 left-1/2 transform -translate-x-1/2 bg-red-200 text-black px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000]">
+                        {errorMessage}
+                    </div>
+                )}
+
+                <main className="w-full px-8 py-10 overflow-visible">
+                    <div className="bg-white rounded-3xl shadow-2xl p-8 overflow-visible">
                         <button onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
                             <ArrowLeft className="w-4 h-4" />
                             <span>Back to Dashboard</span>
@@ -261,28 +302,30 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
 
                         {activeForm === 'PR' && (
                             <>
-                                <section className="bg-[#f8fafc] border border-slate-200 rounded-2xl p-6">
+                                <section className="bg-[#f8fafc] border border-slate-200 rounded-2xl p-6 overflow-visible">
                                     <div className="flex items-center justify-between mb-6">
                                         <h2 className="text-2xl font-black text-[#091538]">Purchase Request</h2>
                                     </div>
 
                                     <div className="grid md:grid-cols-2 gap-4">
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Department</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">Department <span className="text-red-600">*</span></label>
                                             <input
                                                 type="text"
                                                 value={formData.department}
-                                                onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                disabled
+                                                required
+                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Section</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">Section <span className="text-red-600">*</span></label>
                                             <input
                                                 type="text"
                                                 value={formData.section}
-                                                onChange={(e) => setFormData({ ...formData, section: e.target.value })}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                disabled
+                                                required
+                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
                                             />
                                         </div>
                                         <div>
@@ -296,17 +339,18 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-bold text-slate-700 mb-1">Date</label>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">Date <span className="text-red-600">*</span></label>
                                             <input
                                                 type="date"
                                                 value={formData.date}
-                                                onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                                                disabled
+                                                required
+                                                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
                                             />
                                         </div>
                                     </div>
 
-                                    <div className="mt-6">
+                                    <div className="mt-6 overflow-visible">
                                         <div className="flex items-center justify-between mb-3">
                                             <h3 className="text-sm font-bold text-slate-700">Items</h3>
                                             <button
@@ -317,14 +361,14 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
                                                 + Add Row
                                             </button>
                                         </div>
-                                        <div className="overflow-x-auto">
+                                        <div className="overflow-visible">
                                             <table className="w-full text-sm border border-slate-200">
                                                 <thead className="bg-slate-100">
                                                     <tr>
                                                         <th className="border border-slate-200 px-2 py-2 text-left">Stock No.</th>
-                                                        <th className="border border-slate-200 px-2 py-2 text-left">Unit</th>
-                                                        <th className="border border-slate-200 px-2 py-2 text-left">Item Description</th>
-                                                        <th className="border border-slate-200 px-2 py-2 text-right">Quantity</th>
+                                                        <th className="border border-slate-200 px-2 py-2 text-left">Unit <span className="text-red-600">*</span></th>
+                                                        <th className="border border-slate-200 px-2 py-2 text-left">Item Description <span className="text-red-600">*</span></th>
+                                                        <th className="border border-slate-200 px-2 py-2 text-right">Quantity <span className="text-red-600">*</span></th>
                                                         <th className="border border-slate-200 px-2 py-2 text-right">Unit Cost</th>
                                                         <th className="border border-slate-200 px-2 py-2 text-right">Total Cost</th>
                                                         <th className="border border-slate-200 px-2 py-2 text-center">Action</th>
@@ -341,48 +385,27 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
                                                                     className="w-full bg-gray-50 text-slate-700 font-semibold outline-none text-sm cursor-not-allowed"
                                                                 />
                                                             </td>
-                                                            <td className="border border-slate-200 px-2 py-1 relative">
-                                                                <div className="relative">
-                                                                    <input
-                                                                        type="text"
-                                                                        value={unitSearchText[index] !== undefined ? unitSearchText[index] : item.unit}
-                                                                        onChange={(e) => {
-                                                                            const value = e.target.value;
-                                                                            setUnitSearchText({ ...unitSearchText, [index]: value });
-                                                                            handleItemChange(index, 'unit', value);
-                                                                            setUnitSearchOpen({ ...unitSearchOpen, [index]: true });
-                                                                        }}
-                                                                        onFocus={() => setUnitSearchOpen({ ...unitSearchOpen, [index]: true })}
-                                                                        onBlur={() => setTimeout(() => setUnitSearchOpen({ ...unitSearchOpen, [index]: false }), 200)}
-                                                                        placeholder="Search unit..."
-                                                                        className="w-full bg-transparent outline-none text-sm py-1 px-2 border border-slate-200 rounded"
-                                                                    />
-                                                                    {unitSearchOpen[index] && (
-                                                                        <div className="absolute top-full left-0 right-0 bg-white border border-slate-300 rounded shadow-lg max-h-40 overflow-y-auto z-10 mt-1">
-                                                                            {UNIT_OPTIONS.filter(opt => 
-                                                                                opt.toLowerCase().includes((unitSearchText[index] || '').toLowerCase())
-                                                                            ).map((option) => (
-                                                                                <div
-                                                                                    key={option}
-                                                                                    onClick={() => {
-                                                                                        handleItemChange(index, 'unit', option);
-                                                                                        setUnitSearchText({ ...unitSearchText, [index]: option });
-                                                                                        setUnitSearchOpen({ ...unitSearchOpen, [index]: false });
-                                                                                    }}
-                                                                                    className="px-3 py-2 hover:bg-blue-100 cursor-pointer text-sm"
-                                                                                >
-                                                                                    {option}
-                                                                                </div>
-                                                                            ))}
-                                                                        </div>
-                                                                    )}
-                                                                </div>
+                                                            <td className="border border-slate-200 px-2 py-1">
+                                                                <select
+                                                                    value={item.unit}
+                                                                    onChange={(e) => handleItemChange(index, 'unit', e.target.value)}
+                                                                    required
+                                                                    className="w-full bg-transparent outline-none text-sm py-1 px-2 border border-slate-200 rounded"
+                                                                >
+                                                                    <option value="" disabled>Select unit</option>
+                                                                    {UNIT_OPTIONS.map((option) => (
+                                                                        <option key={option} value={option}>
+                                                                            {option}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
                                                             </td>
                                                             <td className="border border-slate-200 px-2 py-1">
                                                                 <input
                                                                     type="text"
                                                                     value={item.description}
                                                                     onChange={(e) => handleItemChange(index, 'description', e.target.value)}
+                                                                    required
                                                                     className="w-full bg-transparent outline-none text-sm"
                                                                 />
                                                             </td>
@@ -391,6 +414,9 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
                                                                     type="number"
                                                                     value={item.quantity}
                                                                     onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
+                                                                    min="0.01"
+                                                                    step="any"
+                                                                    required
                                                                     className="w-full bg-transparent outline-none text-sm text-right"
                                                                 />
                                                             </td>
@@ -430,10 +456,11 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
                                     </div>
 
                                     <div className="mt-6">
-                                        <label className="block text-sm font-bold text-slate-700 mb-2">Purpose</label>
+                                        <label className="block text-sm font-bold text-slate-700 mb-2">Purpose <span className="text-red-600">*</span></label>
                                         <textarea
                                             value={formData.purpose}
                                             onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
+                                            required
                                             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm min-h-[90px]"
                                         />
                                     </div>
@@ -475,6 +502,7 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
                         )}
                     </div>
                 </main>
+
             </div>
         </div>
     );

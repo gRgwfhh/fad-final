@@ -312,9 +312,23 @@ export default function RFQRequests({ head, pendingRequests = [], approvedReques
                                     <div className="font-bold mb-2">Canvassed By</div>
                                     <div className="grid grid-cols-2 gap-4 text-sm">
                                         <div><span className="font-semibold">Logged In User:</span> {formData.canvassedBy.loggedInUser || 'N/A'}</div>
-                                        {formData.canvassedBy.additionalName && (
-                                            <div><span className="font-semibold">Additional Name:</span> {formData.canvassedBy.additionalName}</div>
-                                        )}
+                                        {(() => {
+                                            const additionalNames = Array.isArray(formData.canvassedBy.additionalNames)
+                                                ? formData.canvassedBy.additionalNames.filter((name) => String(name || '').trim())
+                                                : formData.canvassedBy.additionalName
+                                                    ? [formData.canvassedBy.additionalName]
+                                                    : [];
+
+                                            if (additionalNames.length === 0) {
+                                                return null;
+                                            }
+
+                                            return (
+                                                <div>
+                                                    <span className="font-semibold">Additional Name{additionalNames.length > 1 ? 's' : ''}:</span> {additionalNames.join(', ')}
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                 </div>
                             )}

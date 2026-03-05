@@ -4,9 +4,9 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Illuminate\Support\Str;
-use App\Models\User;
 
 class AccountingController extends Controller
 {
@@ -22,10 +22,8 @@ class AccountingController extends Controller
                 $validated = $request->validate([
                     'coafDate' => 'required|date',
                     'coafProcurementDescription' => 'required|string',
-                    'coafTotalAmount' => 'required|string',
-                    'coafIssuedDate' => 'required|string',
-                    'coafSignatoryName' => 'required|string',
-                    'coafSignatoryPosition' => 'required|string',
+                    'coafTotalAmount' => ['required', 'numeric', 'min:0', 'regex:/^\d+(\.\d{1,2})?$/'],
+                    'coafIssuedDate' => 'required|date',
                 ]);
 
                 $userId = $request->session()->get('user_id');
@@ -38,8 +36,6 @@ class AccountingController extends Controller
                     'coaf_procurement_description' => $validated['coafProcurementDescription'],
                     'coaf_total_amount' => $validated['coafTotalAmount'],
                     'coaf_issued_date' => $validated['coafIssuedDate'],
-                    'coaf_signatory_name' => $validated['coafSignatoryName'],
-                    'coaf_signatory_position' => $validated['coafSignatoryPosition'],
                     'status' => 'pending',
                     'created_at' => now(),
                     'updated_at' => now(),
@@ -48,37 +44,64 @@ class AccountingController extends Controller
                 \Log::info('COAF document successfully recorded', ['document_id' => $document_id]);
 
                 return redirect('/employee_dashboard')->with('success', 'Certificate of Availability of Funds submitted successfully!');
-            } else if ($documentType === 'cnpca') {
+            } elseif (in_array($documentType, ['cnpca', 'conpca'])) {
                 // Validate CNPCA data
                 $validated = $request->validate([
                     'employeeName' => 'required|string',
                     'employeePosition' => 'required|string',
                     'issuedDate' => 'required|date',
-                    'signatoryName' => 'required|string',
-                    'signatoryPosition' => 'required|string',
                     'issuedPlace' => 'required|string',
                 ]);
 
                 $userId = $request->session()->get('user_id');
 
-                // Automatically populate signatory details with head accounting info
-                $headAccounting = User::where('role', 'head_accounting')->first();
-
-                // Create CNPCA document record
-                $document_id = DB::table('conpca_documents')->insertGetId([
+                // Create dedicated CNPCA/CONPCA document record
+                $conpcaDocumentId = DB::table('conpca_documents')->insertGetId([
                     'user_id' => $userId,
                     'employee_name' => $validated['employeeName'],
                     'employee_position' => $validated['employeePosition'],
                     'issued_date' => $validated['issuedDate'],
-                    'signatory_name' => $headAccounting->name,
-                    'signatory_position' => $headAccounting->position,
+                    'signatory_name' => $request->input('signatoryName', ''),
+                    'signatory_position' => $request->input('signatoryPosition', ''),
                     'issued_place' => $validated['issuedPlace'],
                     'status' => 'pending',
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
 
-                \Log::info('CNPCA document successfully recorded', ['document_id' => $document_id]);
+                // Best-effort mirror into accounting_documents if schema supports CNPCA columns
+                $accountingDocumentId = null;
+                $accountingCnpcaColumns = [
+                    'cnpca_employee_name',
+                    'cnpca_employee_position',
+                    'cnpca_issued_date',
+                    'cnpca_signatory_name',
+                    'cnpca_signatory_position',
+                    'cnpca_issued_place',
+                ];
+
+                if (Schema::hasTable('accounting_documents') && Schema::hasColumns('accounting_documents', $accountingCnpcaColumns)) {
+                    $accountingDocumentId = DB::table('accounting_documents')->insertGetId([
+                        'user_id' => $userId,
+                        'document_type' => 'cnpca',
+                        'cnpca_employee_name' => $validated['employeeName'],
+                        'cnpca_employee_position' => $validated['employeePosition'],
+                        'cnpca_issued_date' => $validated['issuedDate'],
+                        'cnpca_signatory_name' => $request->input('signatoryName', ''),
+                        'cnpca_signatory_position' => $request->input('signatoryPosition', ''),
+                        'cnpca_issued_place' => $validated['issuedPlace'],
+                        'status' => 'pending',
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                } else {
+                    \Log::warning('Skipped accounting_documents CNPCA mirror due to missing legacy columns');
+                }
+
+                \Log::info('CNPCA document successfully recorded', [
+                    'accounting_document_id' => $accountingDocumentId,
+                    'conpca_document_id' => $conpcaDocumentId,
+                ]);
 
                 return redirect('/employee_dashboard')->with('success', 'Certification of No Pending Cash Advance submitted successfully!');
             } else {
@@ -96,42 +119,89 @@ class AccountingController extends Controller
     {
         try {
             $validated = $request->validate([
-                'document_id' => 'required|integer|exists:accounting_documents,id',
+                'document_id' => 'nullable|integer',
+                'request_id' => 'nullable|integer',
+                'request_source' => 'nullable|in:accounting_documents,conpca_documents',
                 'notes' => 'nullable|string',
             ]);
 
+            $documentId = $validated['document_id'] ?? $validated['request_id'] ?? null;
+            if (! $documentId) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Document ID is required.'], 422);
+                }
+
+                return redirect()->back()->with('error', 'Document ID is required.');
+            }
+
             $userId = $request->session()->get('user_id');
+            $sourceTable = $validated['request_source'] ?? 'accounting_documents';
+
+            $approverHead = DB::table('heads')
+                ->leftJoin('designations', 'heads.designation_id', '=', 'designations.id')
+                ->where('heads.id', $userId)
+                ->select('heads.first_name', 'heads.last_name', 'heads.designation', 'designations.name as designation_name')
+                ->first();
+
+            $approverName = trim(($approverHead->first_name ?? '').' '.($approverHead->last_name ?? ''));
+            $approverDesignation = $approverHead->designation_name ?? $approverHead->designation ?? null;
+
+            $document = DB::table($sourceTable)
+                ->where('id', $documentId)
+                ->first();
+
+            if (! $document) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Document not found.'], 404);
+                }
+
+                return redirect()->back()->with('error', 'Document not found.');
+            }
 
             // Update document status
-            DB::table('accounting_documents')
-                ->where('id', $validated['document_id'])
-                ->update([
-                    'status' => 'approved',
-                    'approved_by_id' => $userId,
-                    'approval_notes' => $validated['notes'],
-                    'updated_at' => now(),
-                ]);
+            $updateData = [
+                'status' => 'approved',
+                'approved_by_id' => $userId,
+                'approval_notes' => $validated['notes'] ?? null,
+                'updated_at' => now(),
+            ];
 
-            // Get the original requester
-            $document = DB::table('accounting_documents')
-                ->where('id', $validated['document_id'])
-                ->first();
+            if ($sourceTable === 'conpca_documents') {
+                if (!empty($approverName)) {
+                    $updateData['signatory_name'] = $approverName;
+                }
+                if (!empty($approverDesignation)) {
+                    $updateData['signatory_position'] = $approverDesignation;
+                }
+            }
+
+            DB::table($sourceTable)
+                ->where('id', $documentId)
+                ->update($updateData);
 
             // Notify the requester
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $document->user_id,
-                'sender_id' => $userId,
                 'type' => 'accounting_approved',
-                'reference_id' => $validated['document_id'],
+                'title' => 'Accounting Document Approved',
                 'message' => 'Your accounting document has been approved',
+                'related_request_id' => $documentId,
                 'is_read' => false,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
 
+            if ($request->expectsJson()) {
+                return response()->json(['success' => true, 'message' => 'Document approved successfully!']);
+            }
+
             return redirect()->back()->with('success', 'Document approved successfully!');
         } catch (\Exception $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'error' => 'Failed to approve document: '.$e->getMessage()], 500);
+            }
+
             return redirect()->back()->with('error', 'Failed to approve document: '.$e->getMessage());
         }
     }
@@ -141,15 +211,39 @@ class AccountingController extends Controller
     {
         try {
             $validated = $request->validate([
-                'document_id' => 'required|integer|exists:accounting_documents,id',
+                'document_id' => 'nullable|integer',
+                'request_id' => 'nullable|integer',
+                'request_source' => 'nullable|in:accounting_documents,conpca_documents',
                 'reason' => 'required|string',
             ]);
 
+            $documentId = $validated['document_id'] ?? $validated['request_id'] ?? null;
+            if (! $documentId) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Document ID is required.'], 422);
+                }
+
+                return redirect()->back()->with('error', 'Document ID is required.');
+            }
+
             $userId = $request->session()->get('user_id');
+            $sourceTable = $validated['request_source'] ?? 'accounting_documents';
+
+            $document = DB::table($sourceTable)
+                ->where('id', $documentId)
+                ->first();
+
+            if (! $document) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Document not found.'], 404);
+                }
+
+                return redirect()->back()->with('error', 'Document not found.');
+            }
 
             // Update document status
-            DB::table('accounting_documents')
-                ->where('id', $validated['document_id'])
+            DB::table($sourceTable)
+                ->where('id', $documentId)
                 ->update([
                     'status' => 'rejected',
                     'rejected_by_id' => $userId,
@@ -157,26 +251,29 @@ class AccountingController extends Controller
                     'updated_at' => now(),
                 ]);
 
-            // Get the original requester
-            $document = DB::table('accounting_documents')
-                ->where('id', $validated['document_id'])
-                ->first();
-
             // Notify the requester
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $document->user_id,
-                'sender_id' => $userId,
                 'type' => 'accounting_rejected',
-                'reference_id' => $validated['document_id'],
+                'title' => 'Accounting Document Rejected',
                 'message' => 'Your accounting document has been rejected',
+                'related_request_id' => $documentId,
                 'is_read' => false,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
 
+            if ($request->expectsJson()) {
+                return response()->json(['success' => true, 'message' => 'Document rejected successfully!']);
+            }
+
             return redirect()->back()->with('success', 'Document rejected successfully!');
         } catch (\Exception $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'error' => 'Failed to reject document: '.$e->getMessage()], 500);
+            }
+
             return redirect()->back()->with('error', 'Failed to reject document: '.$e->getMessage());
         }
     }
@@ -206,6 +303,7 @@ class AccountingController extends Controller
                 ->where('recipient_role', 'head')
                 ->where('recipient_id', $userId)
                 ->where('is_read', false)
+                ->where('created_at', '>=', now()->subDays(14))
                 ->count();
 
             return Inertia::render('Head/AccountingDocuments', [

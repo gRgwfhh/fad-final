@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import Header from '../Components/Header';
+import PcvLiquidationDocument from '../Components/PcvLiquidationDocument';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
@@ -10,6 +11,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const [modalOpen, setModalOpen] = useState(false);
     const [currentTab, setCurrentTab] = useState('pending');
     const [currentPage, setCurrentPage] = useState(1);
+    const [procurementTypeFilter, setProcurementTypeFilter] = useState('all');
     const itemsPerPage = 5;
     const [actionLoading, setActionLoading] = useState(false);
     const [successMessage, setSuccessMessage] = useState('');
@@ -25,29 +27,167 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const [hrRejectReason, setHrRejectReason] = useState('');
     const documentRef = useRef(null);
     const pdfUrlRef = useRef(null);
+    const normalizedHeadDepartment = String(head?.department || '').toLowerCase();
+    const isHrHead = normalizedHeadDepartment === 'hr' || normalizedHeadDepartment.includes('human resource');
+    const isProcurementHead = normalizedHeadDepartment.includes('procurement') || normalizedHeadDepartment.includes('supplies');
+    const canViewLiquidations = normalizedHeadDepartment === 'budget' || normalizedHeadDepartment === 'budgeting';
+    const formatDepartmentName = (department) => (
+        String(department || '').toLowerCase() === 'budgeting' ? 'Budget' : department
+    );
 
-    const allRequests = currentTab === 'pending' ? pendingRequests : currentTab === 'approved' ? approvedRequests : currentTab === 'rejected' ? rejectedRequests : liquidations;
+    const getProcurementRequestType = (request) => {
+        const formType = String(request?.form_type || '').toUpperCase();
+        return formType === 'RFQ' ? 'RFQ' : 'PR';
+    };
+
+    const isProcurementTypeMatch = (request) => {
+        if (!isProcurementHead || currentTab === 'liquidations' || procurementTypeFilter === 'all') {
+            return true;
+        }
+
+        return getProcurementRequestType(request) === procurementTypeFilter;
+    };
+
+    const tabRequests = currentTab === 'pending'
+        ? pendingRequests
+        : currentTab === 'approved'
+            ? approvedRequests
+            : currentTab === 'rejected'
+                ? rejectedRequests
+                : currentTab === 'liquidations' && canViewLiquidations
+                    ? liquidations
+                    : pendingRequests;
+
+    const allRequests = tabRequests.filter(isProcurementTypeMatch);
+
+    const getCountByFilter = (requests) => requests.filter((request) => {
+        if (!isProcurementHead || procurementTypeFilter === 'all') {
+            return true;
+        }
+
+        return getProcurementRequestType(request) === procurementTypeFilter;
+    }).length;
+
+    const pendingCount = getCountByFilter(pendingRequests);
+    const approvedCount = getCountByFilter(approvedRequests);
+    const rejectedCount = getCountByFilter(rejectedRequests);
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
         const requestIdParam = params.get('request_id');
+        const requestedTab = params.get('tab');
+        const notificationType = (params.get('notification_type') || '').toLowerCase();
+
+        const cleanupNotificationQuery = () => {
+            if (typeof window === 'undefined') return;
+            const nextParams = new URLSearchParams(window.location.search);
+            nextParams.delete('request_id');
+            nextParams.delete('notification_type');
+            const next = `${window.location.pathname}${nextParams.toString() ? `?${nextParams.toString()}` : ''}`;
+            window.history.replaceState({}, '', next);
+        };
 
         if (!requestIdParam) return;
 
         const requestId = Number(requestIdParam);
         if (Number.isNaN(requestId)) return;
 
-        const pendingMatch = pendingRequests.find((req) => Number(req.id) === requestId);
-        const approvedMatch = approvedRequests.find((req) => Number(req.id) === requestId);
+        if (
+            requestedTab === 'pending' ||
+            requestedTab === 'approved' ||
+            requestedTab === 'rejected' ||
+            (requestedTab === 'liquidations' && canViewLiquidations)
+        ) {
+            setCurrentTab(requestedTab);
+        }
 
-        if (pendingMatch) {
+        const isBudgetNotification = notificationType.includes('budget') || notificationType.includes('pcv');
+
+        const matchesRequestId = (req) => {
+            const rowId = req?.id;
+            const altId = req?.request_id;
+
+            return (
+                String(rowId) === requestIdParam ||
+                String(altId) === requestIdParam ||
+                Number(rowId) === requestId ||
+                Number(altId) === requestId
+            );
+        };
+
+        const isBudgetPcvRow = (req) => {
+            const formType = String(req?.form_type || '').toLowerCase();
+            const department = String(req?.department || '').toLowerCase();
+            return formType.includes('budget') || formType.includes('pcv') || department.includes('budget');
+        };
+
+        const prioritizedBudgetPendingMatch = pendingRequests.find((req) => matchesRequestId(req) && isBudgetPcvRow(req));
+        const genericPendingMatch = pendingRequests.find((req) => matchesRequestId(req));
+
+        const pendingMatch = isBudgetNotification
+            ? (prioritizedBudgetPendingMatch || genericPendingMatch)
+            : genericPendingMatch;
+
+        const prioritizedBudgetApprovedMatch = approvedRequests.find((req) => matchesRequestId(req) && isBudgetPcvRow(req));
+        const genericApprovedMatch = approvedRequests.find((req) => matchesRequestId(req));
+        const approvedMatch = isBudgetNotification
+            ? (prioritizedBudgetApprovedMatch || genericApprovedMatch)
+            : genericApprovedMatch;
+
+        const prioritizedBudgetLiquidationMatch = liquidations.find((req) => matchesRequestId(req) && isBudgetPcvRow(req));
+        const genericLiquidationMatch = liquidations.find((req) => matchesRequestId(req));
+        const liquidationMatch = isBudgetNotification
+            ? (prioritizedBudgetLiquidationMatch || genericLiquidationMatch)
+            : genericLiquidationMatch;
+
+        if (requestedTab === 'liquidations' && canViewLiquidations && liquidationMatch) {
+            setCurrentTab('liquidations');
+            openModal(liquidationMatch);
+            cleanupNotificationQuery();
+            return;
+        } else if (pendingMatch) {
             setCurrentTab('pending');
             openModal(pendingMatch);
+            cleanupNotificationQuery();
+        } else if (requestedTab === 'pending') {
+            const fallbackPending = isBudgetNotification
+                ? pendingRequests.find((req) => isBudgetPcvRow(req))
+                : pendingRequests[0];
+
+            if (fallbackPending) {
+                setCurrentTab('pending');
+                openModal(fallbackPending);
+                cleanupNotificationQuery();
+            }
+
+            return;
         } else if (approvedMatch) {
             setCurrentTab('approved');
             openModal(approvedMatch);
+            cleanupNotificationQuery();
+        } else if (requestedTab === 'liquidations' && canViewLiquidations) {
+            const fallbackLiquidation = isBudgetNotification
+                ? liquidations.find((req) => isBudgetPcvRow(req))
+                : liquidations[0];
+
+            if (fallbackLiquidation) {
+                setCurrentTab('liquidations');
+                openModal(fallbackLiquidation);
+                cleanupNotificationQuery();
+            }
         }
-    }, [pendingRequests, approvedRequests]);
+    }, [pendingRequests, approvedRequests, liquidations, canViewLiquidations]);
+
+    useEffect(() => {
+        if (currentTab === 'liquidations' && !canViewLiquidations) {
+            setCurrentTab('pending');
+            setCurrentPage(1);
+        }
+    }, [currentTab, canViewLiquidations]);
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [procurementTypeFilter]);
 
     const openModal = (request) => {
         setSelectedRequest(request);
@@ -146,12 +286,71 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         };
     };
 
+    const getRfqFormData = (request) => {
+        const formData = parseFormData(request.form_data);
+        if (!formData) return null;
+
+        const communicatedBy = Array.isArray(formData.communicatedBy)
+            ? (formData.communicatedBy[0] || {})
+            : (formData.communicatedBy || {});
+
+        return {
+            department: formData.department || request.department || '',
+            items: Array.isArray(formData.items) ? formData.items : [],
+            canvassedBy: formData.canvassedBy || {},
+            communicatedBy,
+            requirements: formData.requirements || {},
+            paymentTerms: formData.paymentTerms || '',
+        };
+    };
+
     const isProcurementRequest = (request) => {
         return request.form_type === 'PR' || request.form_type === 'AOQ' || request.form_type === 'RFQ' || request.title === 'Purchase Request';
     };
 
+    const isRfqRequest = (request) => {
+        return request?.form_type === 'RFQ';
+    };
+
     const isBudgetRequest = (request) => {
         return request.form_type === 'Budget PCV';
+    };
+
+    const isBudgetPcvDocument = (request) => {
+        if (!request) return false;
+
+        const formType = String(request.form_type || '').toLowerCase();
+        const title = String(request.title || '').toLowerCase();
+        const department = String(request.department || '').toLowerCase();
+        const status = String(request.status || '').toLowerCase();
+
+        return (
+            isBudgetRequest(request) ||
+            formType.includes('pcv') ||
+            formType.includes('petty') ||
+            title.includes('pcv') ||
+            title.includes('petty') ||
+            (department.includes('budget') && status === 'liquidated')
+        );
+    };
+
+    const isAccountingRequest = (request) => {
+        const requestSource = String(request?.request_source || '').toLowerCase();
+        const documentType = String(request?.document_type || '').toLowerCase();
+        const formType = String(request?.form_type || '').toLowerCase();
+
+        return (
+            requestSource === 'accounting_documents' ||
+            requestSource === 'conpca_documents' ||
+            ['coaf', 'cnpca', 'conpca'].includes(documentType) ||
+            formType.includes('coaf') ||
+            formType.includes('conpca') ||
+            formType.includes('cnpca')
+        );
+    };
+
+    const isPendingStatus = (status) => {
+        return status === 'pending' || status === 'submitted';
     };
 
     const generatePdfPreview = async () => {
@@ -242,7 +441,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     useEffect(() => {
         if (!modalOpen || !selectedRequest) return;
 
-        if (isBudgetRequest(selectedRequest)) {
+        if (isBudgetPcvDocument(selectedRequest)) {
             fetch(`/budget/details/${selectedRequest.id}`)
                 .then((res) => res.json())
                 .then((data) => {
@@ -285,8 +484,10 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         setActionLoading(true);
         try {
             const isProcurement = isProcurementRequest(selectedRequest);
+            const isRfq = isRfqRequest(selectedRequest);
             const isBudget = isBudgetRequest(selectedRequest);
-            const endpoint = isBudget ? '/budget/approve' : (isProcurement ? '/procurement/approve' : '/request/approve');
+            const isAccounting = isAccountingRequest(selectedRequest);
+            const endpoint = isBudget ? '/budget/approve' : (isRfq ? '/rfq/approve' : (isProcurement ? '/procurement/approve' : (isAccounting ? '/accounting/approve' : '/request/approve')));
 
             const fallbackHeadName = head ? `${head.first_name || ''} ${head.last_name || ''}`.trim() : '';
             const approvedName = budgetApproval.approved_by_name || fallbackHeadName;
@@ -299,7 +500,10 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                     fund_cluster: fundCluster,
                     notes: budgetApproval.notes,
                 }
-                : { request_id: selectedRequest.id };
+                : {
+                    request_id: selectedRequest.id,
+                    ...(isAccounting && selectedRequest.request_source ? { request_source: selectedRequest.request_source } : {}),
+                };
 
             if (isBudget && (!approvedName || !fundCluster)) {
                 setSuccessMessage('Please fill in Approved By name and Fund Cluster.');
@@ -351,7 +555,9 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         if (!selectedRequest) return;
 
         const isProcurement = isProcurementRequest(selectedRequest);
+        const isRfq = isRfqRequest(selectedRequest);
         const isBudget = isBudgetRequest(selectedRequest);
+        const isAccounting = isAccountingRequest(selectedRequest);
 
         const rejectReason = isBudget ? budgetRejectReason : hrRejectReason;
 
@@ -362,11 +568,12 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
         setActionLoading(true);
         try {
-            const endpoint = isBudget ? '/budget/reject' : (isProcurement ? '/procurement/reject' : '/request/reject');
+            const endpoint = isBudget ? '/budget/reject' : (isRfq ? '/rfq/reject' : (isProcurement ? '/procurement/reject' : (isAccounting ? '/accounting/reject' : '/request/reject')));
 
             const payload = {
                 request_id: selectedRequest.id,
                 reason: rejectReason.trim(),
+                ...(isAccounting && selectedRequest.request_source ? { request_source: selectedRequest.request_source } : {}),
             };
 
             const response = await fetch(endpoint, {
@@ -410,8 +617,14 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     };
 
     const formatDate = (dateString) => {
+        if (!dateString) return '';
         const date = new Date(dateString);
+        if (Number.isNaN(date.getTime())) return '';
         return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    };
+
+    const renderBudgetPcvDocument = (pcvDocument) => {
+        return <PcvLiquidationDocument documentData={pcvDocument} />;
     };
 
     const selectedFormData = selectedRequest ? parseFormData(selectedRequest.form_data) : null;
@@ -428,14 +641,29 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     };
 
     const handleGenerateBudgetPdf = async () => {
-        if (!selectedRequest || !isBudgetRequest(selectedRequest)) return;
+        if (!selectedRequest || !isBudgetPcvDocument(selectedRequest)) return null;
         
         setPdfLoading(true);
         try {
-            const element = document.getElementById('budget-print-document') || document.getElementById('budget-form-modal');
+            const element = documentRef.current;
             if (!element) {
                 console.error('Budget form element not found');
-                return;
+                return null;
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 200));
+
+            const originalBackground = element.style.background;
+            const originalBackgroundColor = element.style.backgroundColor;
+            const parentElement = element.parentElement;
+            const originalParentBackground = parentElement?.style.background;
+            const originalParentBackgroundColor = parentElement?.style.backgroundColor;
+
+            element.style.background = 'white';
+            element.style.backgroundColor = 'white';
+            if (parentElement) {
+                parentElement.style.background = 'white';
+                parentElement.style.backgroundColor = 'white';
             }
 
             const canvas = await html2canvas(element, {
@@ -443,62 +671,77 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                 logging: false,
                 useCORS: true,
                 allowTaint: true,
+                backgroundColor: '#ffffff',
+                imageTimeout: 10000,
+                removeContainer: true,
             });
 
-            const imgData = canvas.toDataURL('image/png');
-            const pdf = new jsPDF({
-                orientation: 'portrait',
-                unit: 'mm',
-                format: 'a4',
-            });
-
-            const pdfWidth = pdf.internal.pageSize.getWidth();
-            const pdfHeight = pdf.internal.pageSize.getHeight();
-            const canvasWidth = canvas.width;
-            const canvasHeight = canvas.height;
-            const ratio = pdfWidth / canvasWidth;
-            const scaledHeight = canvasHeight * ratio;
-
-            let heightLeft = scaledHeight;
-            let position = 0;
-
-            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, scaledHeight);
-            heightLeft -= pdfHeight;
-
-            while (heightLeft >= 0) {
-                position = heightLeft - scaledHeight;
-                pdf.addPage();
-                pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, scaledHeight);
-                heightLeft -= pdfHeight;
+            element.style.background = originalBackground;
+            element.style.backgroundColor = originalBackgroundColor;
+            if (parentElement) {
+                parentElement.style.background = originalParentBackground || '';
+                parentElement.style.backgroundColor = originalParentBackgroundColor || '';
             }
 
-            return pdf;
+            const imgData = canvas.toDataURL('image/png');
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            const pdfWidth = pdf.internal.pageSize.getWidth();
+            const pdfHeight = pdf.internal.pageSize.getHeight();
+
+            const imgWidth = canvas.width;
+            const imgHeight = canvas.height;
+            const topGapMm = 15;
+            const usableHeight = pdfHeight - topGapMm;
+            const ratio = Math.min(pdfWidth / imgWidth, usableHeight / imgHeight);
+            const imgX = (pdfWidth - imgWidth * ratio) / 2;
+            const imgY = topGapMm;
+
+            pdf.addImage(imgData, 'PNG', imgX, imgY, imgWidth * ratio, imgHeight * ratio);
+            return pdf.output('blob');
         } catch (error) {
             console.error('Failed to generate PDF:', error);
+            return null;
         } finally {
             setPdfLoading(false);
         }
     };
 
     const handlePrintBudgetPdf = async () => {
-        const pdf = await handleGenerateBudgetPdf();
-        if (pdf) {
-            const blobUrl = pdf.output('bloburl');
-            const printWindow = window.open(blobUrl, '_blank');
-            if (printWindow) {
-                printWindow.focus();
-                printWindow.onload = () => {
-                    printWindow.print();
-                };
-            }
+        const printWindow = window.open('about:blank', '_blank');
+        if (!printWindow) {
+            alert('Popup blocked. Please allow popups for printing.');
+            return;
         }
+        printWindow.document.write('<p style="font-family: Arial, sans-serif; padding: 16px;">Preparing PDF, please wait...</p>');
+        printWindow.document.close();
+
+        const pdfBlob = await handleGenerateBudgetPdf();
+        if (!pdfBlob) {
+            printWindow.close();
+            return;
+        }
+
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        printWindow.location.href = blobUrl;
+        printWindow.onload = () => {
+            printWindow.focus();
+            printWindow.print();
+        };
     };
 
     const handleDownloadBudgetPdf = async () => {
-        const pdf = await handleGenerateBudgetPdf();
-        if (pdf) {
-            pdf.save(`PCV_${selectedRequest?.pcv_no || 'Document'}.pdf`);
-        }
+        const pdfBlob = await handleGenerateBudgetPdf();
+        if (!pdfBlob) return;
+
+        const requestCode = selectedRequest?.pcv_no || selectedRequest?.request_code || selectedRequest?.id || 'Document';
+        const url = URL.createObjectURL(pdfBlob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `PCV_${requestCode}.pdf`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        document.body.removeChild(anchor);
+        URL.revokeObjectURL(url);
     };
 
     return (
@@ -544,7 +787,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                                         }`}
                                     >
-                                        Pending ({pendingRequests.length})
+                                        Pending ({pendingCount})
                                     </button>
                                     <button
                                         onClick={() => { setCurrentTab('approved'); setCurrentPage(1); }}
@@ -554,7 +797,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                                         }`}
                                     >
-                                        Approved ({approvedRequests.length})
+                                        Approved ({approvedCount})
                                     </button>
                                     <button
                                         onClick={() => { setCurrentTab('rejected'); setCurrentPage(1); }}
@@ -564,22 +807,40 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                                         }`}
                                     >
-                                        Rejected ({rejectedRequests.length})
+                                        Rejected ({rejectedCount})
                                     </button>
                                 </div>
-                                {liquidations && liquidations.length > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => { setCurrentTab('liquidations'); setCurrentPage(1); }}
-                                        className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all cursor-pointer ${
-                                            currentTab === 'liquidations'
-                                                ? 'bg-[#091538] text-white'
-                                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                                        }`}
-                                    >
-                                        Liquidations
-                                    </button>
-                                )}
+                                <div className="flex items-center gap-3">
+                                    {isProcurementHead && (
+                                        <div className="flex items-center gap-2">
+                                            <label htmlFor="procurement-type-filter" className="text-sm font-bold uppercase text-gray-700">Filter</label>
+                                            <select
+                                                id="procurement-type-filter"
+                                                value={procurementTypeFilter}
+                                                onChange={(e) => setProcurementTypeFilter(e.target.value)}
+                                                className="border border-gray-300 rounded-lg px-3 py-2 text-sm font-semibold focus:outline-none focus:border-[#091538]"
+                                            >
+                                                <option value="all">All (PR + RFQ)</option>
+                                                <option value="PR">PR only</option>
+                                                <option value="RFQ">RFQ only</option>
+                                            </select>
+                                        </div>
+                                    )}
+
+                                    {canViewLiquidations && (
+                                        <button
+                                            type="button"
+                                            onClick={() => { setCurrentTab('liquidations'); setCurrentPage(1); }}
+                                            className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all cursor-pointer ${
+                                                currentTab === 'liquidations'
+                                                    ? 'bg-[#091538] text-white'
+                                                    : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                            }`}
+                                        >
+                                            Liquidations ({liquidations.length})
+                                        </button>
+                                    )}
+                                </div>
                             </div>
 
                             {/* Table Headers */}
@@ -598,7 +859,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                             <div className="space-y-4 max-h-96 overflow-y-auto border-b border-gray-200 mb-4">
                                 {getPaginatedData(allRequests, currentPage).length > 0 ? (
                                     getPaginatedData(allRequests, currentPage).map((row) => (
-                                        <div key={row.id} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300">
+                                        <div key={row.row_uid || `${row.request_source || row.form_type || 'request'}-${row.id}`} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300">
                                             <div className="text-gray-700 font-medium">
                                                 {currentTab === 'liquidations'
                                                     ? `${row.first_name || ''} ${row.last_name || ''}`.trim()
@@ -607,16 +868,31 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                             <div className="text-gray-700">
                                                 {currentTab === 'liquidations' ? 'PCV' : row.form_type}
                                             </div>
-                                            <div className="text-gray-700">{row.department}</div>
+                                            <div className="text-gray-700">{formatDepartmentName(row.department)}</div>
                                             <div className="text-gray-700">
-                                                {currentTab === 'liquidations'
-                                                    ? formatDate(row.updated_at)
-                                                    : formatDate(row.submitted_at)}
+                                                {formatDate(
+                                                    row.submitted_at ||
+                                                    row.created_at ||
+                                                    row.request_date ||
+                                                    row.date ||
+                                                    row.updated_at
+                                                )}
                                             </div>
                                             <div className="text-gray-700 font-semibold">
                                                 {currentTab === 'liquidations'
                                                     ? row.pcv_no
-                                                    : row.pr_number || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A'))}
+                                                    : currentTab === 'approved' && (
+                                                        isHrHead ||
+                                                        String(row.form_type || '').toLowerCase().includes('hr') ||
+                                                        String(row.department || '').toLowerCase().includes('human resource') ||
+                                                        String(row.title || '').toLowerCase().includes('hr document request')
+                                                    )
+                                                        ? (row.request_code || 'N/A')
+                                                    : row.pcv_no
+                                                        ? row.pcv_no
+                                                    : row.form_type === 'Budget PCV' || String(row.department || '').toLowerCase().includes('budget')
+                                                        ? (row.status === 'pending' ? 'Pending' : 'N/A')
+                                                        : row.pr_number || (row.status === 'approved' ? 'Pending Code' : (row.status === 'pending' ? 'Pending' : 'N/A'))}
                                             </div>
                                             <div>
                                                 <button 
@@ -625,7 +901,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 >
                                                     {currentTab === 'liquidations' ? 'View' : 'View'}
                                                 </button>
-                                            </div>
+                                                </div>
                                         </div>
                                     ))
                                 ) : (
@@ -681,12 +957,12 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                 {/* Modal Overlay */}
                 {modalOpen && (
                     <div 
-                        className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60"
                         onClick={closeModal}
                     >
                         {/* Modal Content */}
                         <div 
-                            className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+                            className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full overflow-y-auto max-h-[95vh]"
                             onClick={(e) => e.stopPropagation()}
                         >
                             {/* Modal Header */}
@@ -702,81 +978,26 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
                             {/* Modal Body */}
                             {selectedRequest && (
-                                <div className="p-8">
+                                <div className="p-8 bg-gray-50">
                                     {/* Check if this is a Budget PCV */}
-                                    {isBudgetRequest(selectedRequest) ? (
+                                    {isBudgetPcvDocument(selectedRequest) ? (
                                         <div className="space-y-6" id="budget-form-modal">
-                                            <div className="grid grid-cols-2 gap-6">
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Request ID</label>
-                                                    <p className="text-lg font-bold text-gray-900 mt-2">#{selectedRequest.id}</p>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Status</label>
-                                                    <p className={`text-lg font-bold mt-2 px-4 py-2 rounded-full inline-block ${
-                                                        selectedRequest.status === 'submitted' ? 'bg-yellow-100 text-yellow-800' :
-                                                        selectedRequest.status === 'approved' ? 'bg-green-100 text-green-800' :
-                                                        selectedRequest.status === 'liquidated' ? 'bg-blue-100 text-blue-800' :
-                                                        'bg-red-100 text-red-800'
-                                                    }`}>
-                                                        {selectedRequest.status.charAt(0).toUpperCase() + selectedRequest.status.slice(1)}
-                                                    </p>
-                                                </div>
-                                            </div>
+                                            {(() => {
+                                                const pcvDocument = {
+                                                    ...(selectedRequest || {}),
+                                                    ...(budgetDetails || {}),
+                                                };
 
-                                            <div className="grid grid-cols-2 gap-6">
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee</label>
-                                                    <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Date Submitted</label>
-                                                    <p className="text-lg font-bold text-gray-900 mt-2">{formatDate(selectedRequest.submitted_at)}</p>
-                                                </div>
-                                            </div>
-
-                                            <div className="grid grid-cols-2 gap-6">
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Department</label>
-                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.department || 'Budget'}</p>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Payee/Office</label>
-                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.payee_office || ''}</p>
-                                                </div>
-                                            </div>
-
-                                            <div className="grid grid-cols-2 gap-6">
-                                                <div>
-                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Address</label>
-                                                    <p className="text-base text-gray-700 mt-2">{budgetDetails?.address || ''}</p>
-                                                </div>
-                                                <div></div>
-                                            </div>
-
-                                            <div>
-                                                <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Particulars</label>
-                                                <div className="mt-2 space-y-2">
-                                                    {(budgetDetails?.particulars || []).map((item, idx) => (
-                                                        <div key={`part-${idx}`} className="text-sm text-gray-700">
-                                                            {item}
+                                                return (
+                                                    <div className="bg-gray-100 p-4 rounded-lg overflow-y-auto flex items-center justify-center">
+                                                        <div ref={documentRef} className="bg-white p-0" style={{ width: '210mm', minHeight: '297mm', paddingTop: '4mm', paddingLeft: '2mm', paddingRight: '2mm', paddingBottom: '2mm', fontSize: '13px', lineHeight: '1.5', color: '#000000', boxSizing: 'border-box', fontFamily: 'Times New Roman, Times, serif' }}>
+                                                            {renderBudgetPcvDocument(pcvDocument)}
                                                         </div>
-                                                    ))}
-                                                </div>
-                                            </div>
+                                                    </div>
+                                                );
+                                            })()}
 
-                                            <div>
-                                                <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Amounts</label>
-                                                <div className="mt-2 space-y-2">
-                                                    {(budgetDetails?.amounts || []).map((amt, idx) => (
-                                                        <div key={`amt-${idx}`} className="text-sm text-gray-700">
-                                                            {amt}
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-
-                                            {selectedRequest.status === 'submitted' && (
+                                            {isPendingStatus(selectedRequest.status) && (
                                                 <div className="space-y-4 border-t border-gray-200 pt-4">
                                                     <div>
                                                         <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Approved By Name</label>
@@ -819,7 +1040,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             )}
 
-                                            {selectedRequest.status === 'submitted' && (
+                                            {isPendingStatus(selectedRequest.status) && (
                                                 <div className="flex gap-4 pt-6 border-t border-gray-200">
                                                     <button
                                                         onClick={closeModal}
@@ -851,134 +1072,28 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     position: 'absolute',
                                                     left: '-9999px',
                                                     top: '0',
-                                                    width: '794px',
-                                                    minHeight: '1123px',
+                                                    width: '210mm',
+                                                    minHeight: '297mm',
                                                     background: '#ffffff',
                                                     color: '#000000',
-                                                    border: '2px solid #111827',
                                                     margin: '0 auto',
-                                                    padding: '16px',
-                                                    fontSize: '12px',
-                                                    lineHeight: '1.4',
+                                                    paddingTop: '4mm',
+                                                    paddingLeft: '2mm',
+                                                    paddingRight: '2mm',
+                                                    paddingBottom: '2mm',
+                                                    fontSize: '13px',
+                                                    lineHeight: '1.5',
                                                     fontFamily: 'Times New Roman, Times, serif',
                                                     boxSizing: 'border-box',
                                                 }}
                                             >
-                                                    <div style={{ border: '2px solid #111827' }}>
-                                                        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr' }}>
-                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
-                                                                <div style={{ textAlign: 'center', fontWeight: '700', fontSize: '14px' }}>PETTY CASH VOUCHER</div>
-                                                                <div style={{ marginTop: '6px' }}><strong>Entity Name:</strong> {budgetDetails?.entity_name || 'DEPT. OF MIGRANT WORKERS RO X'}</div>
-                                                                <div style={{ marginTop: '4px' }}><strong>Fund Cluster:</strong> {budgetDetails?.fund_cluster || 'Regular Agency Fund'}</div>
-                                                            </div>
-                                                            <div style={{ padding: '8px' }}>
-                                                                <div><strong>No.:</strong> {budgetDetails?.pcv_no || selectedRequest.pcv_no || ''}</div>
-                                                                <div style={{ marginTop: '6px' }}><strong>Date:</strong> {formatDate(budgetDetails?.pcv_date || selectedRequest.submitted_at)}</div>
-                                                            </div>
-                                                        </div>
-
-                                                        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', borderTop: '1px solid #111827' }}>
-                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
-                                                                <div><strong>Payee/Office:</strong> {budgetDetails?.payee_office || ''}</div>
-                                                                <div style={{ marginTop: '4px' }}><strong>Address:</strong> {budgetDetails?.address || ''}</div>
-                                                            </div>
-                                                            <div style={{ padding: '8px' }}>
-                                                                <div><strong>Responsibility Center Code:</strong></div>
-                                                                <div style={{ marginTop: '4px' }}>{budgetDetails?.responsibility_center_code || ''}</div>
-                                                            </div>
-                                                        </div>
-
-                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '1px solid #111827' }}>
-                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
-                                                                <div style={{ fontStyle: 'italic', fontWeight: '700' }}>I. To be filled out upon request</div>
-                                                            </div>
-                                                            <div style={{ padding: '8px' }}>
-                                                                <div style={{ fontStyle: 'italic', fontWeight: '700' }}>II. To be filled out upon liquidation</div>
-                                                            </div>
-                                                        </div>
-
-                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '2px solid #111827' }}>
-                                                            <div style={{ borderRight: '1px solid #111827' }}>
-                                                                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', borderBottom: '1px solid #111827' }}>
-                                                                    <div style={{ padding: '8px', fontWeight: '700', textAlign: 'center' }}>Particulars</div>
-                                                                    <div style={{ padding: '8px', fontWeight: '700', textAlign: 'center', borderLeft: '1px solid #111827' }}>Amount</div>
-                                                                </div>
-                                                                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', minHeight: '30px' }}>
-                                                                    <div style={{ padding: '6px 8px' }}>{(budgetDetails?.particulars || [])[0] || ''}</div>
-                                                                    <div style={{ padding: '6px 8px', borderLeft: '1px solid #111827', textAlign: 'right' }}>
-                                                                        {(budgetDetails?.amounts || [])[0] ? `₱${parseFloat((budgetDetails?.amounts || [])[0]).toFixed(2)}` : ''}
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                            <div style={{ padding: '10px' }}>
-                                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '8px', columnGap: '12px', alignItems: 'center' }}>
-                                                                    <div style={{ fontWeight: '700' }}>Total Amount Granted</div>
-                                                                    <div>₱{parseFloat(budgetDetails?.total_amount_granted || 0).toFixed(2)}</div>
-                                                                    <div style={{ fontWeight: '700' }}>Total Amount Paid per OR/Invoice No.</div>
-                                                                    <div>₱{parseFloat(budgetDetails?.or_invoice_no || 0).toFixed(2)}</div>
-                                                                    <div style={{ fontWeight: '700', textAlign: 'center' }}>Amount Refunded/(Reimbursed)</div>
-                                                                    <div>₱{parseFloat(budgetDetails?.amount_refunded || 0).toFixed(2)}</div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-
-                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '1px solid #111827' }}>
-                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
-                                                                <div><strong>A</strong> Requested by:</div>
-                                                                <div style={{ marginTop: '24px', textAlign: 'center' }}>
-                                                                    <div style={{ fontWeight: '700' }}>{budgetDetails?.requested_by_name || ''}</div>
-                                                                    <div style={{ fontSize: '11px' }}>Name of Requestor</div>
-                                                                </div>
-                                                                <div style={{ marginTop: '16px' }}><strong>Approved by:</strong></div>
-                                                                <div style={{ marginTop: '24px', textAlign: 'center' }}>
-                                                                    <div style={{ fontWeight: '700' }}>{budgetDetails?.approved_by_name || ''}</div>
-                                                                    <div style={{ fontSize: '11px' }}>Name of Immediate Supervisor</div>
-                                                                </div>
-                                                            </div>
-                                                            <div style={{ padding: '8px' }}>
-                                                                <div><strong>C</strong></div>
-                                                                <div style={{ marginTop: '12px' }}>{parseFloat(budgetDetails?.amount_refunded || 0) > 0 ? '☑' : '☐'} Received Refund</div>
-                                                                <div style={{ marginTop: '12px' }}>
-                                                                    {parseFloat(budgetDetails?.amount_refunded || 0) <= 0 && selectedRequest.status === 'liquidated' ? '☑' : '☐'} Reimbursement Paid
-                                                                </div>
-                                                                <div style={{ marginTop: '40px', textAlign: 'center' }}>
-                                                                    <div style={{ fontWeight: '700' }}>{budgetDetails?.paid_by_name || ''}</div>
-                                                                    <div style={{ fontSize: '11px' }}>Petty Cash Custodian</div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-
-                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '1px solid #111827' }}>
-                                                            <div style={{ padding: '8px', borderRight: '1px solid #111827' }}>
-                                                                <div><strong>B</strong> Paid by:</div>
-                                                                <div style={{ marginTop: '28px', textAlign: 'center' }}>
-                                                                    <div style={{ fontWeight: '700' }}>{budgetDetails?.paid_by_name || ''}</div>
-                                                                    <div style={{ fontSize: '11px' }}>Petty Cash Custodian</div>
-                                                                </div>
-                                                                <div style={{ marginTop: '18px' }}><strong>Cash Received by:</strong></div>
-                                                                <div style={{ marginTop: '20px', textAlign: 'center' }}>
-                                                                    <div style={{ fontWeight: '700', marginBottom: '4px' }}>{budgetDetails?.payee_name || budgetDetails?.cash_received_by || ''}</div>
-                                                                    <div style={{ borderTop: '1px solid #111827', margin: '0 60px' }}></div>
-                                                                    <div style={{ fontSize: '11px', marginTop: '4px' }}>Payee</div>
-                                                                </div>
-                                                                <div style={{ marginTop: '10px' }}><strong>Date:</strong> {formatDate(budgetDetails?.payee_date)}</div>
-                                                            </div>
-                                                            <div style={{ padding: '8px' }}>
-                                                                <div><strong>D</strong></div>
-                                                                <div style={{ marginTop: '12px' }}>{selectedRequest.status === 'liquidated' ? '☑' : '☐'} Liquidation Submitted</div>
-                                                                <div style={{ marginTop: '12px' }}>{selectedRequest.status === 'liquidated' ? '☑' : '☐'} Reimbursement Received by:</div>
-                                                                <div style={{ marginTop: '20px', textAlign: 'center' }}>
-                                                                    <div style={{ fontWeight: '700', marginBottom: '4px' }}>{budgetDetails?.payee_name || budgetDetails?.cash_received_by || ''}</div>
-                                                                    <div style={{ borderTop: '1px solid #111827', margin: '0 60px' }}></div>
-                                                                    <div style={{ fontSize: '11px', marginTop: '4px' }}>Payee</div>
-                                                                </div>
-                                                                <div style={{ marginTop: '10px' }}><strong>Date:</strong> {formatDate(budgetDetails?.payee_date)}</div>
-                                                            </div>
-                                                        </div>
-                                                    </div>
+                                                {renderBudgetPcvDocument({
+                                                    ...(selectedRequest || {}),
+                                                    ...(budgetDetails || {}),
+                                                })}
                                             </div>
 
-                                            {selectedRequest.status !== 'submitted' && (
+                                            {(selectedRequest.status === 'approved' || selectedRequest.status === 'liquidated' || currentTab === 'liquidations') && (
                                                 <div className="flex gap-4 pt-6 border-t border-gray-200">
                                                     <button
                                                         onClick={closeModal}
@@ -1004,6 +1119,186 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             )}
                                         </div>
+                                    ) : isRfqRequest(selectedRequest) ? (
+                                        (() => {
+                                            const rfqData = getRfqFormData(selectedRequest);
+                                            const statusLabel = selectedRequest.status || '';
+                                            const communicatedBy = rfqData?.communicatedBy || {};
+                                            const additionalNames = Array.isArray(rfqData?.canvassedBy?.additionalNames)
+                                                ? rfqData.canvassedBy.additionalNames.filter((name) => String(name || '').trim())
+                                                : rfqData?.canvassedBy?.additionalName
+                                                    ? [rfqData.canvassedBy.additionalName]
+                                                    : [];
+
+                                            const formatAmount = (value) => {
+                                                const amount = Number(value);
+                                                return Number.isFinite(amount) ? `₱${amount.toFixed(2)}` : '';
+                                            };
+
+                                            return (
+                                                <div className="space-y-6">
+                                                    <div className="grid grid-cols-2 gap-6">
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Request ID</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">#{selectedRequest.id}</p>
+                                                        </div>
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Status</label>
+                                                            <p className={`text-lg font-bold mt-2 px-4 py-2 rounded-full inline-block ${
+                                                                selectedRequest.status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
+                                                                selectedRequest.status === 'approved' ? 'bg-green-100 text-green-800' :
+                                                                'bg-purple-100 text-purple-800'
+                                                            }`}>
+                                                                {statusLabel ? statusLabel.charAt(0).toUpperCase() + statusLabel.slice(1) : ''}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="grid grid-cols-2 gap-6">
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
+                                                        </div>
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Date</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.created_at ? formatDate(selectedRequest.created_at) : ''}</p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="grid grid-cols-2 gap-6">
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Department</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{formatDepartmentName(rfqData?.department) || formatDepartmentName(selectedRequest.department) || ''}</p>
+                                                        </div>
+                                                        <div>
+                                                            <label className="text-xs uppercase font-black text-gray-500 tracking-widest">PR Number</label>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.pr_number || 'Pending'}</p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest mb-3 block">Items</label>
+                                                        <div className="overflow-x-auto">
+                                                            <table className="w-full border border-gray-300 text-sm">
+                                                                <thead>
+                                                                    <tr className="bg-gray-100">
+                                                                        <th className="border border-gray-300 p-3 text-left">Stock No.</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Unit</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Description</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Qty</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Unit Cost</th>
+                                                                        <th className="border border-gray-300 p-3 text-left">Total</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {rfqData?.items?.length ? rfqData.items.map((item, idx) => (
+                                                                        <tr key={idx}>
+                                                                            <td className="border border-gray-300 p-3">{item.stockNo || 'N/A'}</td>
+                                                                            <td className="border border-gray-300 p-3">{item.unit || ''}</td>
+                                                                            <td className="border border-gray-300 p-3">{item.description || ''}</td>
+                                                                            <td className="border border-gray-300 p-3">{item.qty ?? item.quantity ?? ''}</td>
+                                                                            <td className="border border-gray-300 p-3">{formatAmount(item.unitCost)}</td>
+                                                                            <td className="border border-gray-300 p-3">{formatAmount(item.totalCost)}</td>
+                                                                        </tr>
+                                                                    )) : (
+                                                                        <tr>
+                                                                            <td className="border border-gray-300 p-3 text-center text-gray-500" colSpan={6}>No items found</td>
+                                                                        </tr>
+                                                                    )}
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Canvassed By</label>
+                                                        <div className="mt-2 bg-gray-50 p-4 rounded-lg text-sm text-gray-700 space-y-2">
+                                                            <p><span className="font-bold">Logged In User:</span> {rfqData?.canvassedBy?.loggedInUser || 'N/A'}</p>
+                                                            {additionalNames.length > 0 && (
+                                                                <p><span className="font-bold">Additional Name{additionalNames.length > 1 ? 's' : ''}:</span> {additionalNames.join(', ')}</p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Communicated By</label>
+                                                        <div className="mt-2 bg-gray-50 p-4 rounded-lg text-sm text-gray-700 grid grid-cols-2 gap-3">
+                                                            <p><span className="font-bold">Name:</span> {communicatedBy.name || 'N/A'}</p>
+                                                            <p><span className="font-bold">Position:</span> {communicatedBy.position || 'N/A'}</p>
+                                                            <p><span className="font-bold">TIN No.:</span> {communicatedBy.tinNo || 'N/A'}</p>
+                                                            <p><span className="font-bold">Phone:</span> {communicatedBy.phone || 'N/A'}</p>
+                                                            <p><span className="font-bold">Email:</span> {communicatedBy.email || 'N/A'}</p>
+                                                            <p><span className="font-bold">Date:</span> {communicatedBy.date || 'N/A'}</p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Requirements</label>
+                                                        <div className="mt-2 bg-gray-50 p-4 rounded-lg text-sm text-gray-700 space-y-1">
+                                                            <p>✓ VAT Registration Certificate: {rfqData?.requirements?.vat ? 'Yes' : 'No'}</p>
+                                                            <p>✓ Business Permit: {rfqData?.requirements?.businessPermit ? 'Yes' : 'No'}</p>
+                                                            <p>✓ Tax Clearance: {rfqData?.requirements?.taxClearance ? 'Yes' : 'No'}</p>
+                                                            <p>✓ PhilGEPS Registration: {rfqData?.requirements?.philReg ? 'Yes' : 'No'}</p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Payment Terms</label>
+                                                        <p className="text-base text-gray-700 mt-2 leading-relaxed bg-gray-50 p-4 rounded-lg">{rfqData?.paymentTerms || 'N/A'}</p>
+                                                    </div>
+
+                                                    {selectedRequest.status === 'pending' && (
+                                                        <div className="space-y-4 border-t border-gray-200 pt-6">
+                                                            <div>
+                                                                <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason <span className="text-red-500">*</span></label>
+                                                                <textarea
+                                                                    value={hrRejectReason}
+                                                                    onChange={(e) => setHrRejectReason(e.target.value)}
+                                                                    placeholder="Provide a reason for declining this RFQ request..."
+                                                                    className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                                    rows={3}
+                                                                    required
+                                                                />
+                                                            </div>
+                                                            <div className="flex gap-4">
+                                                                <button
+                                                                    onClick={closeModal}
+                                                                    className="flex-1 bg-gray-500 text-white font-black py-3 rounded-lg hover:bg-gray-600 transition-all uppercase tracking-widest"
+                                                                    disabled={actionLoading}
+                                                                >
+                                                                    Cancel
+                                                                </button>
+                                                                <button
+                                                                    onClick={handleReject}
+                                                                    className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                                    disabled={actionLoading || !hrRejectReason.trim()}
+                                                                >
+                                                                    {actionLoading ? 'Processing...' : 'Decline'}
+                                                                </button>
+                                                                <button
+                                                                    onClick={handleApprove}
+                                                                    className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                                    disabled={actionLoading}
+                                                                >
+                                                                    {actionLoading ? 'Processing...' : 'Approve'}
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    )}
+
+                                                    {selectedRequest.status !== 'pending' && (
+                                                        <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                            <button
+                                                                onClick={closeModal}
+                                                                className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                            >
+                                                                Close
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()
                                     ) : isProcurementRequest(selectedRequest) ? (
                                         // Procurement Request Display
                                         (() => {
@@ -1043,7 +1338,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     <div className="grid grid-cols-2 gap-6">
                                                         <div>
                                                             <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Department</label>
-                                                            <p className="text-lg font-bold text-gray-900 mt-2">{procurementData?.department || ''}</p>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{formatDepartmentName(procurementData?.department) || ''}</p>
                                                         </div>
                                                         <div>
                                                             <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Section</label>
@@ -1095,28 +1390,41 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
                                                     {/* Action Buttons for Procurement */}
                                                     {selectedRequest.status === 'pending' && (
-                                                        <div className="flex gap-4 pt-6 border-t border-gray-200">
-                                                            <button 
-                                                                onClick={closeModal}
-                                                                className="flex-1 bg-gray-500 text-white font-black py-3 rounded-lg hover:bg-gray-600 transition-all uppercase tracking-widest"
-                                                                disabled={actionLoading}
-                                                            >
-                                                                Cancel
-                                                            </button>
-                                                            <button 
-                                                                onClick={handleReject}
-                                                                className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
-                                                                disabled={actionLoading}
-                                                            >
-                                                                {actionLoading ? 'Processing...' : 'Decline'}
-                                                            </button>
-                                                            <button 
-                                                                onClick={handleApprove}
-                                                                className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
-                                                                disabled={actionLoading}
-                                                            >
-                                                                {actionLoading ? 'Processing...' : 'Approve'}
-                                                            </button>
+                                                        <div className="space-y-4 border-t border-gray-200 pt-6">
+                                                            <div>
+                                                                <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason <span className="text-red-500">*</span></label>
+                                                                <textarea
+                                                                    value={hrRejectReason}
+                                                                    onChange={(e) => setHrRejectReason(e.target.value)}
+                                                                    placeholder="Provide a reason for declining this request..."
+                                                                    className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                                    rows={3}
+                                                                    required
+                                                                />
+                                                            </div>
+                                                            <div className="flex gap-4">
+                                                                <button 
+                                                                    onClick={closeModal}
+                                                                    className="flex-1 bg-gray-500 text-white font-black py-3 rounded-lg hover:bg-gray-600 transition-all uppercase tracking-widest"
+                                                                    disabled={actionLoading}
+                                                                >
+                                                                    Cancel
+                                                                </button>
+                                                                <button 
+                                                                    onClick={handleReject}
+                                                                    className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                                    disabled={actionLoading || !hrRejectReason.trim()}
+                                                                >
+                                                                    {actionLoading ? 'Processing...' : 'Decline'}
+                                                                </button>
+                                                                <button 
+                                                                    onClick={handleApprove}
+                                                                    className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                                    disabled={actionLoading}
+                                                                >
+                                                                    {actionLoading ? 'Processing...' : 'Approve'}
+                                                                </button>
+                                                            </div>
                                                         </div>
                                                     )}
                                                     {selectedRequest.status === 'approved' && (
@@ -1182,14 +1490,167 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                             >
                                                                 Close
                                                             </button>
-                                                            <div className="flex-1 bg-red-100 text-red-800 font-black py-3 rounded-lg uppercase tracking-widest flex items-center justify-center">
-                                                                Rejected - No Actions Available
-                                                            </div>
                                                         </div>
                                                     )}
                                                 </div>
                                             );
                                         })()
+                                    ) : isAccountingRequest(selectedRequest) ? (
+                                        <div className="space-y-6">
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Document ID</label>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">#{selectedRequest.id}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Status</label>
+                                                    <p className={`text-lg font-bold mt-2 px-4 py-2 rounded-full inline-block ${
+                                                        isPendingStatus(selectedRequest.status) ? 'bg-yellow-100 text-yellow-800' :
+                                                        selectedRequest.status === 'approved' ? 'bg-green-100 text-green-800' :
+                                                        'bg-red-100 text-red-800'
+                                                    }`}>
+                                                        {selectedRequest.status.charAt(0).toUpperCase() + selectedRequest.status.slice(1)}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee</label>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Document Type</label>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.form_type}</p>
+                                                </div>
+                                            </div>
+
+                                            {(selectedRequest.document_type === 'cnpca' || selectedRequest.document_type === 'conpca') ? (
+                                                <div className="grid grid-cols-2 gap-6">
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee Name</label>
+                                                        <p className="text-base text-gray-700 mt-2">{selectedRequest.cnpca_employee_name || 'N/A'}</p>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee Position</label>
+                                                        <p className="text-base text-gray-700 mt-2">{selectedRequest.cnpca_employee_position || 'N/A'}</p>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Issued Date</label>
+                                                        <p className="text-base text-gray-700 mt-2">{formatDate(selectedRequest.cnpca_issued_date || selectedRequest.submitted_at)}</p>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Issued Place</label>
+                                                        <p className="text-base text-gray-700 mt-2">{selectedRequest.cnpca_issued_place || 'N/A'}</p>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Signatory Name</label>
+                                                        <p className="text-base text-gray-700 mt-2">{selectedRequest.cnpca_signatory_name || 'N/A'}</p>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Signatory Position</label>
+                                                        <p className="text-base text-gray-700 mt-2">{selectedRequest.cnpca_signatory_position || 'N/A'}</p>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="grid grid-cols-2 gap-6">
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">COAF Date</label>
+                                                        <p className="text-base text-gray-700 mt-2">{formatDate(selectedRequest.coaf_date || selectedRequest.submitted_at)}</p>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Issued Date</label>
+                                                        <p className="text-base text-gray-700 mt-2">{formatDate(selectedRequest.coaf_issued_date || selectedRequest.submitted_at)}</p>
+                                                    </div>
+                                                    <div className="col-span-2">
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Procurement Description</label>
+                                                        <p className="text-base text-gray-700 mt-2">{selectedRequest.coaf_procurement_description || 'N/A'}</p>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Total Amount</label>
+                                                        <p className="text-base text-gray-700 mt-2">{selectedRequest.coaf_total_amount || 'N/A'}</p>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Signatory</label>
+                                                        <p className="text-base text-gray-700 mt-2">{selectedRequest.coaf_signatory_name || 'N/A'}{selectedRequest.coaf_signatory_position ? ` (${selectedRequest.coaf_signatory_position})` : ''}</p>
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {selectedRequest.status === 'approved' && selectedRequest.approval_notes && (
+                                                <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+                                                    <label className="text-xs uppercase font-black text-green-700 tracking-widest">Approval Notes</label>
+                                                    <p className="text-sm text-green-700 mt-2">{selectedRequest.approval_notes}</p>
+                                                </div>
+                                            )}
+
+                                            {selectedRequest.status === 'rejected' && selectedRequest.rejection_reason && (
+                                                <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                                                    <label className="text-xs uppercase font-black text-red-700 tracking-widest">Reason for Decline</label>
+                                                    <p className="text-sm text-red-700 mt-2">{selectedRequest.rejection_reason}</p>
+                                                </div>
+                                            )}
+
+                                            {isPendingStatus(selectedRequest.status) && (
+                                                <div className="space-y-4 border-t border-gray-200 pt-6">
+                                                    <div>
+                                                        <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason <span className="text-red-500">*</span></label>
+                                                        <textarea
+                                                            value={hrRejectReason}
+                                                            onChange={(e) => setHrRejectReason(e.target.value)}
+                                                            className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                                            rows={3}
+                                                            required
+                                                        />
+                                                    </div>
+                                                    <div className="flex gap-4">
+                                                        <button
+                                                            onClick={closeModal}
+                                                            className="flex-1 bg-gray-500 text-white font-black py-3 rounded-lg hover:bg-gray-600 transition-all uppercase tracking-widest"
+                                                            disabled={actionLoading}
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                        <button
+                                                            onClick={handleReject}
+                                                            className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:bg-red-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                            disabled={actionLoading}
+                                                        >
+                                                            {actionLoading ? 'Processing...' : 'Decline'}
+                                                        </button>
+                                                        <button
+                                                            onClick={handleApprove}
+                                                            className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:bg-green-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                            disabled={actionLoading}
+                                                        >
+                                                            {actionLoading ? 'Processing...' : 'Approve'}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {selectedRequest.status === 'approved' && (
+                                                <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                    <button
+                                                        onClick={closeModal}
+                                                        className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                    >
+                                                        Close
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            {selectedRequest.status === 'rejected' && (
+                                                <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                    <button
+                                                        onClick={closeModal}
+                                                        className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                    >
+                                                        Close
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
                                     ) : (
                                         // HR Request Display (original)
                                     <div className="space-y-6">
@@ -1229,7 +1690,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                         <div className="grid grid-cols-2 gap-6">
                                             <div>
                                                 <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Department</label>
-                                                <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.department}</p>
+                                                <p className="text-lg font-bold text-gray-900 mt-2">{formatDepartmentName(selectedRequest.department)}</p>
                                             </div>
                                             <div>
                                                 <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Date Submitted</label>
@@ -1501,9 +1962,6 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     >
                                                         Close
                                                     </button>
-                                                    <div className="flex-1 bg-red-100 text-red-800 font-black py-3 rounded-lg uppercase tracking-widest flex items-center justify-center">
-                                                        Rejected - No Actions Available
-                                                    </div>
                                                 </div>
                                             </div>
                                         )}

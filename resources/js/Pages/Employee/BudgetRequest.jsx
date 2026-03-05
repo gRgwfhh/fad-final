@@ -40,7 +40,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
         // Cash Received by - who actually received the cash
         cashReceivedBy: '',
         // Approval tracking
-        status: 'submitted',
+        status: 'pending',
     });
 
     const [isApproved, setIsApproved] = useState(isApprovedProp);
@@ -94,7 +94,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                 cashReceivedBy: budgetRequest.cash_received_by ?? fallbackName,
                 payeeName: budgetRequest.payee_name ?? fallbackName,
                 payeeDate: budgetRequest.payee_date ?? prev.payeeDate,
-                status: budgetRequest.status ?? 'submitted',
+                status: budgetRequest.status ?? 'pending',
             }));
 
             setIsApproved(budgetRequest.status === 'approved' || isApprovedProp);
@@ -247,7 +247,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                     reimbursementReceivedBy: '',
                     reimbursementReceivedByDate: new Date().toISOString().split('T')[0],
                     cashReceivedBy: fullName,
-                    status: 'submitted',
+                    status: 'pending',
                 });
                 setIsApproved(false);
                 setTimeout(() => {

@@ -18,12 +18,41 @@ class ProcurementController extends Controller
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
+        $normalizedItems = collect($request->input('items', []))
+            ->map(function ($item) {
+                if (!is_array($item)) {
+                    return $item;
+                }
+
+                $item['stockNo'] = trim((string) ($item['stockNo'] ?? $item['stock_no'] ?? ''));
+                $item['unit'] = trim((string) ($item['unit'] ?? ''));
+                $item['description'] = trim((string) ($item['description'] ?? ''));
+                $item['quantity'] = trim((string) ($item['quantity'] ?? ''));
+                $item['unitCost'] = trim((string) ($item['unitCost'] ?? $item['unit_cost'] ?? ''));
+                $item['totalCost'] = trim((string) ($item['totalCost'] ?? $item['total_cost'] ?? ''));
+
+                return $item;
+            })
+            ->values()
+            ->all();
+
+        $request->merge([
+            'purpose' => trim((string) $request->input('purpose', '')),
+            'items' => $normalizedItems,
+        ]);
+
         $validated = $request->validate([
             'department' => 'required|string',
             'section' => 'required|string',
             'request_date' => 'required|date',
-            'purpose' => 'required|string',
-            'items' => 'required|array',
+            'purpose' => ['required', 'string', 'regex:/\S/'],
+            'items' => 'required|array|min:1',
+            'items.*.stockNo' => 'nullable|string',
+            'items.*.unit' => ['required', 'string', 'regex:/\S/'],
+            'items.*.description' => ['required', 'string', 'regex:/\S/'],
+            'items.*.quantity' => 'required|numeric|gt:0',
+            'items.*.unitCost' => 'nullable|numeric|min:0',
+            'items.*.totalCost' => 'nullable|numeric|min:0',
             'requested_by' => 'required|array',
             'approved_by' => 'nullable|array',
         ]);
@@ -43,6 +72,7 @@ class ProcurementController extends Controller
         $assignedTo = $procurementHeads->first()->id ?? null;
 
         // Prepare form_data
+        $approvedBy = $validated['approved_by'] ?? null;
         $formData = [
             'department' => $validated['department'],
             'section' => $validated['section'],
@@ -50,7 +80,7 @@ class ProcurementController extends Controller
             'purpose' => $validated['purpose'],
             'items' => $validated['items'],
             'requested_by' => $validated['requested_by'],
-            'approved_by' => $validated['approved_by'],
+            'approved_by' => $approvedBy,
         ];
 
         try {
@@ -61,9 +91,14 @@ class ProcurementController extends Controller
                 'title' => 'Purchase Request',
                 'form_type' => 'PR',
                 'department' => $validated['department'],
+                'section' => $validated['section'],
+                'request_date' => $validated['request_date'],
                 'description' => $validated['purpose'],
                 'form_data' => json_encode($formData),
                 'purpose' => $validated['purpose'],
+                'items' => json_encode($validated['items']),
+                'requested_by' => json_encode($validated['requested_by']),
+                'approved_by' => $approvedBy ? json_encode($approvedBy) : null,
                 'status' => 'pending',
                 'submitted_at' => now(),
                 'created_at' => now(),

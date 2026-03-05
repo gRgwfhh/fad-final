@@ -22,6 +22,9 @@ export default function BudgetLiquidations({ liquidations = [] }) {
     const [pdfLoading, setPdfLoading] = useState(false);
     const [showPdfPreview, setShowPdfPreview] = useState(false);
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
+    const formatDepartmentName = (department) => (
+        String(department || '').toLowerCase() === 'budgeting' ? 'Budget' : department
+    );
 
     const openModal = async (liquidation) => {
         // Fetch full liquidation details
@@ -275,7 +278,7 @@ export default function BudgetLiquidations({ liquidations = [] }) {
                                         </div>
                                         <div className="text-gray-900">PCV</div>
                                         <div className="text-gray-900">
-                                            {liquidation.department || 'Budget'}
+                                            {formatDepartmentName(liquidation.department) || 'Budget'}
                                         </div>
                                         <div className="text-gray-900">
                                             {formatDate(liquidation.updated_at)}

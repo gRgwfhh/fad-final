@@ -61,7 +61,7 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
         items: [],
         canvassedBy: {
             loggedInUser: `${employee.first_name} ${employee.last_name}`,
-            additionalName: '',
+            additionalNames: [],
         },
         communicatedBy: [
             {
@@ -181,6 +181,41 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
         });
     };
 
+    const handleAddCanvassedName = () => {
+        setFormData((prev) => ({
+            ...prev,
+            canvassedBy: {
+                ...prev.canvassedBy,
+                additionalNames: [...(prev.canvassedBy.additionalNames || []), ''],
+            },
+        }));
+    };
+
+    const handleCanvassedNameChange = (index, value) => {
+        setFormData((prev) => {
+            const updatedNames = [...(prev.canvassedBy.additionalNames || [])];
+            updatedNames[index] = value;
+
+            return {
+                ...prev,
+                canvassedBy: {
+                    ...prev.canvassedBy,
+                    additionalNames: updatedNames,
+                },
+            };
+        });
+    };
+
+    const handleRemoveCanvassedName = (index) => {
+        setFormData((prev) => ({
+            ...prev,
+            canvassedBy: {
+                ...prev.canvassedBy,
+                additionalNames: (prev.canvassedBy.additionalNames || []).filter((_, i) => i !== index),
+            },
+        }));
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
 
@@ -239,6 +274,19 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
         setIsSubmitting(true);
         showNotice('info', 'Submitting RFQ. Please wait...');
 
+        const cleanedAdditionalNames = (formData.canvassedBy.additionalNames || [])
+            .map((name) => name.trim())
+            .filter(Boolean);
+
+        const payload = {
+            ...formData,
+            canvassedBy: {
+                ...formData.canvassedBy,
+                additionalNames: cleanedAdditionalNames,
+                additionalName: cleanedAdditionalNames[0] || '',
+            },
+        };
+
         try {
             const response = await fetch('/rfq/submit', {
                 method: 'POST',
@@ -246,7 +294,7 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                     'Content-Type': 'application/json',
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
                 },
-                body: JSON.stringify(formData),
+                body: JSON.stringify(payload),
             });
 
             const result = await response.json();
@@ -474,7 +522,7 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                         {/* Canvassed By */}
                         <div className="mb-6">
                             <h3 className="text-lg font-bold text-gray-900 mb-3">CANVASSED BY</h3>
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-4">
                                 <div>
                                     <label className="block text-sm font-bold text-gray-900 mb-2">Logged In User</label>
                                     <input
@@ -485,14 +533,34 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-bold text-gray-900 mb-2">Additional Name (Optional)</label>
-                                    <input
-                                        type="text"
-                                        value={formData.canvassedBy.additionalName}
-                                        onChange={(e) => handleNestedChange('canvassedBy', 'additionalName', e.target.value)}
-                                        className="w-full border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
-                                        placeholder="Enter additional name if any"
-                                    />
+                                    <div className="flex items-center justify-between mb-2">
+                                        <label className="block text-sm font-bold text-gray-900">Additional Name (Optional)</label>
+                                        <button
+                                            type="button"
+                                            onClick={handleAddCanvassedName}
+                                            className="px-4 py-2 bg-[#091538] text-white rounded-lg font-bold hover:opacity-90 transition"
+                                        >
+                                            + Add Another
+                                        </button>
+                                    </div>
+                                    {(formData.canvassedBy.additionalNames || []).map((name, index) => (
+                                        <div key={index} className="flex gap-2 mb-2">
+                                            <input
+                                                type="text"
+                                                value={name}
+                                                onChange={(e) => handleCanvassedNameChange(index, e.target.value)}
+                                                className="flex-1 border border-gray-400 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#091538]"
+                                                placeholder="Enter additional name"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => handleRemoveCanvassedName(index)}
+                                                className="px-3 py-2 bg-red-500 text-white rounded-lg font-bold hover:opacity-90 transition"
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
+                                    ))}
                                 </div>
                             </div>
                         </div>
