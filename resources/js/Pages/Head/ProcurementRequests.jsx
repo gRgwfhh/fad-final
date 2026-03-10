@@ -54,6 +54,30 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
         setSelectedRequest(null);
     };
 
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const requestedTab = (params.get('tab') || '').toLowerCase();
+        const requestedId = params.get('request_id');
+
+        if (requestedTab === 'pending' || requestedTab === 'approved' || requestedTab === 'rejected') {
+            setCurrentTab(requestedTab);
+        }
+
+        if (!requestedId) return;
+
+        const sourceMap = {
+            pending: pendingRequests,
+            approved: approvedRequests,
+            rejected: rejectedRequests,
+        };
+
+        const pool = sourceMap[requestedTab] || [...pendingRequests, ...approvedRequests, ...rejectedRequests];
+        const matched = pool.find((row) => String(row?.id) === String(requestedId));
+        if (matched) {
+            openModal(matched);
+        }
+    }, [pendingRequests, approvedRequests, rejectedRequests]);
+
     const parseJson = (value, fallback) => {
         if (!value) return fallback;
         try {
@@ -65,14 +89,18 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
 
     const getPrFormData = (request) => {
         const formData = parseJson(request.form_data, {});
+        const fallbackItems = parseJson(request.items, []);
+        const fallbackRequestedBy = parseJson(request.requested_by, {});
+        const fallbackApprovedBy = parseJson(request.approved_by, {});
+
         return {
             department: formData.department || request.department || '',
             section: formData.section || '',
             request_date: formData.request_date || '',
             purpose: formData.purpose || request.purpose || '',
-            items: formData.items || [],
-            requested_by: formData.requested_by || {},
-            approved_by: formData.approved_by || {},
+            items: Array.isArray(formData.items) && formData.items.length > 0 ? formData.items : fallbackItems,
+            requested_by: formData.requested_by || fallbackRequestedBy,
+            approved_by: formData.approved_by || fallbackApprovedBy,
         };
     };
 
@@ -118,6 +146,27 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
         }
 
         return request.pr_number || (request.status === 'approved' ? 'Pending' : 'N/A');
+    };
+
+    const getRequesterName = (request, formData) => {
+        const explicitName = String(request?.requested_by_name || '').trim();
+        if (explicitName) return explicitName;
+
+        const fullName = `${request?.first_name || ''} ${request?.last_name || ''}`.trim();
+
+        if (getRequestType(request) === 'RFQ') {
+            return fullName || 'N/A';
+        }
+
+        const directRequestedBy = parseJson(request?.requested_by, {});
+        const requestedBy = formData?.requested_by && Object.keys(formData.requested_by).length > 0
+            ? formData.requested_by
+            : directRequestedBy;
+
+        const printedName = String(requestedBy?.printedName || '').trim();
+        if (printedName) return printedName;
+
+        return fullName || 'N/A';
     };
 
     const handleApprove = async (request) => {
@@ -191,6 +240,41 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
     const closeRejectModal = () => {
         setShowRejectModal(false);
         setRejectReason('');
+    };
+
+    const handleCreateRfq = async (request) => {
+        if (!request || getRequestType(request) !== 'PR') {
+            return;
+        }
+
+        setActionLoading(true);
+        try {
+            const response = await fetch(`/employee/rfq/status/${request.id}`, {
+                headers: {
+                    Accept: 'application/json',
+                },
+            });
+
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || result?.success === false) {
+                alert(result?.error || 'Unable to verify RFQ status for this request.');
+                return;
+            }
+
+            if (result?.has_submitted_rfq) {
+                const number = result?.rfq_number ? ` (${result.rfq_number})` : '';
+                const status = result?.rfq_status ? ` - ${result.rfq_status}` : '';
+                alert(`RFQ already submitted${number}${status}.`);
+                return;
+            }
+
+            window.location.href = `/employee/rfq/create/${request.id}`;
+        } catch (error) {
+            console.error('Error preparing RFQ:', error);
+            alert('An error occurred while preparing the RFQ form.');
+        } finally {
+            setActionLoading(false);
+        }
     };
 
     // Handle ESC key to close modals
@@ -289,7 +373,7 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
                                 const requestType = getRequestType(row);
                                 return (
                                     <div key={row.row_uid || `${row.request_source || row.form_type || 'request'}-${row.id}`} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300 text-sm">
-                                        <div className="text-gray-700 font-medium">{row.first_name} {row.last_name}</div>
+                                        <div className="text-gray-700 font-medium">{getRequesterName(row, formData)}</div>
                                         <div className="text-gray-700">{getDisplayDate(row, formData)}</div>
                                         <div className="text-gray-700 font-semibold">{requestType}</div>
                                         <div className="text-gray-700">{getDisplayDetail(row, formData)}</div>
@@ -317,6 +401,9 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
             {modalOpen && selectedRequest && (() => {
                 const formData = getFormData(selectedRequest);
                 const requestType = getRequestType(selectedRequest);
+                const canCreateRfq = requestType === 'PR'
+                    && selectedRequest.status === 'approved'
+                    && selectedRequest.submitted_by_head === true;
                 return (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60 p-4">
                         <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6">
@@ -326,7 +413,7 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
                             </div>
 
                             <div className="grid grid-cols-2 gap-4 text-sm mb-6">
-                                <div><span className="font-bold">Employee:</span> {selectedRequest.first_name} {selectedRequest.last_name}</div>
+                                <div><span className="font-bold">Employee:</span> {getRequesterName(selectedRequest, formData)}</div>
                                 <div><span className="font-bold">Date:</span> {getDisplayDate(selectedRequest, formData)}</div>
                                 <div><span className="font-bold">Type:</span> {requestType}</div>
                                 <div><span className="font-bold">Details:</span> {getDisplayDetail(selectedRequest, formData)}</div>
@@ -421,7 +508,16 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
                             )}
 
                             {selectedRequest.status !== 'pending' && (
-                                <div className="flex justify-end mt-6">
+                                <div className="flex justify-end gap-3 mt-6">
+                                    {canCreateRfq && (
+                                        <button
+                                            onClick={() => handleCreateRfq(selectedRequest)}
+                                            className="px-6 py-2 text-white bg-blue-600 hover:bg-blue-700 rounded-lg font-bold transition"
+                                            disabled={actionLoading}
+                                        >
+                                            {actionLoading ? 'Preparing...' : 'Create RFQ'}
+                                        </button>
+                                    )}
                                     <button
                                         onClick={closeModal}
                                         className="px-6 py-2 text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-lg font-bold transition"

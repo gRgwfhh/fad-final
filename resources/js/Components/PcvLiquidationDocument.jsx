@@ -51,14 +51,25 @@ export default function PcvLiquidationDocument({ documentData }) {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '2px solid #111827' }}>
-                <div style={{ borderRight: '1px solid #111827' }}>
+                <div style={{ borderRight: '1px solid #111827', position: 'relative' }}>
+                    <div
+                        style={{
+                            position: 'absolute',
+                            top: 0,
+                            bottom: 0,
+                            left: '66.6667%',
+                            width: '1px',
+                            backgroundColor: '#111827',
+                            pointerEvents: 'none',
+                        }}
+                    />
                     <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', borderBottom: '1px solid #111827' }}>
                         <div style={{ padding: '8px', fontWeight: '700', textAlign: 'center' }}>Particulars</div>
-                        <div style={{ padding: '8px', fontWeight: '700', textAlign: 'center', borderLeft: '1px solid #111827' }}>Amount</div>
+                        <div style={{ padding: '8px', fontWeight: '700', textAlign: 'center' }}>Amount</div>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', minHeight: '44px' }}>
                         <div style={{ padding: '6px 8px', fontWeight: 700, textAlign: 'center' }}>{(documentData?.particulars || [])[0] || ''}</div>
-                        <div style={{ padding: '6px 8px', borderLeft: '1px solid #111827', textAlign: 'center' }}>
+                        <div style={{ padding: '6px 8px', textAlign: 'center' }}>
                             <span style={{ fontWeight: 700 }}>{formatPeso((documentData?.amounts || [])[0])}</span>
                         </div>
                     </div>

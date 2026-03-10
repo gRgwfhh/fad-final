@@ -246,7 +246,7 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
                 setErrorMessage('');
                 // Redirect to dashboard
                 setTimeout(() => {
-                    window.location.href = '/employee_dashboard';
+                    window.location.href = role === 'head' ? '/head_dashboard' : '/employee_dashboard';
                 }, 2000);
             } else {
                 setErrorMessage('Error submitting request: ' + (result.error || 'Unknown error'));

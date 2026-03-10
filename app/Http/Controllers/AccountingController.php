@@ -4,18 +4,75 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Illuminate\Support\Str;
 
 class AccountingController extends Controller
 {
+    private function isHeadReviewingOwnAccountingSubmission(int $headId, ?int $employeeId): bool
+    {
+        if ($headId <= 0 || !$employeeId) {
+            return false;
+        }
+
+        $head = DB::table('heads')->where('id', $headId)->select('email')->first();
+        if (!$head || empty($head->email)) {
+            return false;
+        }
+
+        return DB::table('employees')
+            ->where('id', $employeeId)
+            ->where('email', $head->email)
+            ->exists();
+    }
+
     // Submit a new accounting document (COAF or CNPCA)
     public function submitRequest(Request $request)
     {
         try {
             $documentType = $request->input('documentType');
-            \Log::info('Document submission started', ['documentType' => $documentType, 'requestData' => $request->all()]);
+            Log::info('Document submission started', ['documentType' => $documentType, 'requestData' => $request->all()]);
+
+            $role = $request->session()->get('role');
+            $sessionUserId = (int) $request->session()->get('user_id');
+            $userId = $sessionUserId;
+
+            if ($role === 'head') {
+                $head = DB::table('heads')
+                    ->where('id', $sessionUserId)
+                    ->select('id', 'first_name', 'last_name', 'email', 'contact', 'password', 'profile_image')
+                    ->first();
+
+                if (!$head) {
+                    return redirect()->back()->with('error', 'Head record not found.');
+                }
+
+                $mappedEmployee = DB::table('employees')->where('email', $head->email)->first();
+
+                if (!$mappedEmployee) {
+                    $mappedEmployeeId = DB::table('employees')->insertGetId([
+                        'first_name' => $head->first_name,
+                        'last_name' => $head->last_name,
+                        'dob' => now()->toDateString(),
+                        'contact' => trim((string) ($head->contact ?? 'N/A')),
+                        'email' => $head->email,
+                        'password' => !empty($head->password) ? $head->password : bcrypt(\Illuminate\Support\Str::random(32)),
+                        'profile_image' => $head->profile_image,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+
+                    $mappedEmployee = DB::table('employees')->where('id', $mappedEmployeeId)->first();
+                }
+
+                if (!$mappedEmployee) {
+                    return redirect()->back()->with('error', 'Unable to prepare submitter profile.');
+                }
+
+                $userId = (int) $mappedEmployee->id;
+            }
 
             if ($documentType === 'coaf') {
                 // Validate COAF data
@@ -25,8 +82,6 @@ class AccountingController extends Controller
                     'coafTotalAmount' => ['required', 'numeric', 'min:0', 'regex:/^\d+(\.\d{1,2})?$/'],
                     'coafIssuedDate' => 'required|date',
                 ]);
-
-                $userId = $request->session()->get('user_id');
 
                 // Create COAF document record
                 $document_id = DB::table('accounting_documents')->insertGetId([
@@ -41,9 +96,31 @@ class AccountingController extends Controller
                     'updated_at' => now(),
                 ]);
 
-                \Log::info('COAF document successfully recorded', ['document_id' => $document_id]);
+                Log::info('COAF document successfully recorded', ['document_id' => $document_id]);
 
-                return redirect('/employee_dashboard')->with('success', 'Certificate of Availability of Funds submitted successfully!');
+                if (in_array($role, ['employee', 'head'], true) && $sessionUserId > 0) {
+                    DB::table('notifications')->insert([
+                        'recipient_role' => $role,
+                        'recipient_id' => $sessionUserId,
+                        'type' => 'coaf_request_submitted',
+                        'title' => 'COAF Request Submitted',
+                        'message' => 'Your COAF request has been submitted and is pending approval.',
+                        'related_request_id' => $document_id,
+                        'is_read' => false,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
+
+                if ($request->expectsJson() || $request->wantsJson()) {
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'Certificate of Availability of Funds submitted successfully!',
+                    ]);
+                }
+
+                $redirectPath = $request->session()->get('role') === 'head' ? '/head_dashboard' : '/employee_dashboard';
+                return redirect($redirectPath)->with('success', 'Certificate of Availability of Funds submitted successfully!');
             } elseif (in_array($documentType, ['cnpca', 'conpca'])) {
                 // Validate CNPCA data
                 $validated = $request->validate([
@@ -52,8 +129,6 @@ class AccountingController extends Controller
                     'issuedDate' => 'required|date',
                     'issuedPlace' => 'required|string',
                 ]);
-
-                $userId = $request->session()->get('user_id');
 
                 // Create dedicated CNPCA/CONPCA document record
                 $conpcaDocumentId = DB::table('conpca_documents')->insertGetId([
@@ -95,21 +170,59 @@ class AccountingController extends Controller
                         'updated_at' => now(),
                     ]);
                 } else {
-                    \Log::warning('Skipped accounting_documents CNPCA mirror due to missing legacy columns');
+                    Log::warning('Skipped accounting_documents CNPCA mirror due to missing legacy columns');
                 }
 
-                \Log::info('CNPCA document successfully recorded', [
+                Log::info('CNPCA document successfully recorded', [
                     'accounting_document_id' => $accountingDocumentId,
                     'conpca_document_id' => $conpcaDocumentId,
                 ]);
 
-                return redirect('/employee_dashboard')->with('success', 'Certification of No Pending Cash Advance submitted successfully!');
+                if (in_array($role, ['employee', 'head'], true) && $sessionUserId > 0) {
+                    DB::table('notifications')->insert([
+                        'recipient_role' => $role,
+                        'recipient_id' => $sessionUserId,
+                        'type' => 'conpca_request_submitted',
+                        'title' => 'CONPCA Request Submitted',
+                        'message' => 'Your CONPCA request has been submitted and is pending approval.',
+                        'related_request_id' => $conpcaDocumentId,
+                        'is_read' => false,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
+
+                if ($request->expectsJson() || $request->wantsJson()) {
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'Certification of No Pending Cash Advance submitted successfully!',
+                    ]);
+                }
+
+                $redirectPath = $request->session()->get('role') === 'head' ? '/head_dashboard' : '/employee_dashboard';
+                return redirect($redirectPath)->with('success', 'Certification of No Pending Cash Advance submitted successfully!');
             } else {
-                \Log::error('Invalid document type provided', ['documentType' => $documentType]);
+                Log::error('Invalid document type provided', ['documentType' => $documentType]);
+
+                if ($request->expectsJson() || $request->wantsJson()) {
+                    return response()->json([
+                        'success' => false,
+                        'error' => 'Invalid document type provided.',
+                    ], 422);
+                }
+
                 return redirect()->back()->with('error', 'Invalid document type provided.');
             }
         } catch (\Exception $e) {
-            \Log::error('Error during document submission', ['error' => $e->getMessage(), 'requestData' => $request->all()]);
+            Log::error('Error during document submission', ['error' => $e->getMessage(), 'requestData' => $request->all()]);
+
+            if ($request->expectsJson() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'An error occurred during submission. Please try again.',
+                ], 500);
+            }
+
             return redirect()->back()->with('error', 'An error occurred during submission. Please try again.');
         }
     }
@@ -118,6 +231,25 @@ class AccountingController extends Controller
     public function approveRequest(Request $request)
     {
         try {
+            $role = $request->session()->get('role');
+            $userId = (int) $request->session()->get('user_id');
+
+            if (!in_array($role, ['admin', 'head'], true)) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Unauthorized'], 403);
+                }
+
+                return redirect()->back()->with('error', 'Unauthorized.');
+            }
+
+            if ($role === 'head') {
+                $headRecord = DB::table('heads')->where('id', $userId)->first();
+                $normalizedDepartment = strtolower(trim((string) ($headRecord->department ?? '')));
+                if (!str_contains($normalizedDepartment, 'account')) {
+                    return response()->json(['success' => false, 'error' => 'Only accounting heads can approve accounting requests.'], 403);
+                }
+            }
+
             $validated = $request->validate([
                 'document_id' => 'nullable|integer',
                 'request_id' => 'nullable|integer',
@@ -134,17 +266,16 @@ class AccountingController extends Controller
                 return redirect()->back()->with('error', 'Document ID is required.');
             }
 
-            $userId = $request->session()->get('user_id');
             $sourceTable = $validated['request_source'] ?? 'accounting_documents';
 
             $approverHead = DB::table('heads')
                 ->leftJoin('designations', 'heads.designation_id', '=', 'designations.id')
                 ->where('heads.id', $userId)
-                ->select('heads.first_name', 'heads.last_name', 'heads.designation', 'designations.name as designation_name')
+                ->select('heads.first_name', 'heads.last_name', 'designations.name as designation_name')
                 ->first();
 
             $approverName = trim(($approverHead->first_name ?? '').' '.($approverHead->last_name ?? ''));
-            $approverDesignation = $approverHead->designation_name ?? $approverHead->designation ?? null;
+            $approverDesignation = $approverHead->designation_name ?? null;
 
             $document = DB::table($sourceTable)
                 ->where('id', $documentId)
@@ -156,6 +287,10 @@ class AccountingController extends Controller
                 }
 
                 return redirect()->back()->with('error', 'Document not found.');
+            }
+
+            if ($role === 'head' && $this->isHeadReviewingOwnAccountingSubmission($userId, (int) ($document->user_id ?? 0))) {
+                return response()->json(['success' => false, 'error' => 'You cannot approve your own submitted request.'], 403);
             }
 
             // Update document status
@@ -210,6 +345,25 @@ class AccountingController extends Controller
     public function rejectRequest(Request $request)
     {
         try {
+            $role = $request->session()->get('role');
+            $userId = (int) $request->session()->get('user_id');
+
+            if (!in_array($role, ['admin', 'head'], true)) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Unauthorized'], 403);
+                }
+
+                return redirect()->back()->with('error', 'Unauthorized.');
+            }
+
+            if ($role === 'head') {
+                $headRecord = DB::table('heads')->where('id', $userId)->first();
+                $normalizedDepartment = strtolower(trim((string) ($headRecord->department ?? '')));
+                if (!str_contains($normalizedDepartment, 'account')) {
+                    return response()->json(['success' => false, 'error' => 'Only accounting heads can decline accounting requests.'], 403);
+                }
+            }
+
             $validated = $request->validate([
                 'document_id' => 'nullable|integer',
                 'request_id' => 'nullable|integer',
@@ -226,7 +380,6 @@ class AccountingController extends Controller
                 return redirect()->back()->with('error', 'Document ID is required.');
             }
 
-            $userId = $request->session()->get('user_id');
             $sourceTable = $validated['request_source'] ?? 'accounting_documents';
 
             $document = DB::table($sourceTable)
@@ -239,6 +392,10 @@ class AccountingController extends Controller
                 }
 
                 return redirect()->back()->with('error', 'Document not found.');
+            }
+
+            if ($role === 'head' && $this->isHeadReviewingOwnAccountingSubmission($userId, (int) ($document->user_id ?? 0))) {
+                return response()->json(['success' => false, 'error' => 'You cannot decline your own submitted request.'], 403);
             }
 
             // Update document status

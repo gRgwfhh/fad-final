@@ -14,7 +14,7 @@ import html2canvas from 'html2canvas';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/legacy/build/pdf.worker.min.js`;
 
-export default function HumanResourcesRequest({ employee, unreadNotifications = 0 }) {
+export default function HumanResourcesRequest({ employee, unreadNotifications = 0, role = 'employee' }) {
     const fileInputRef = useRef(null);
     const formRef = useRef(null);
     const [showPdfPreview, setShowPdfPreview] = useState(false);
@@ -22,6 +22,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
     const [successMessage, setSuccessMessage] = useState('');
     const [exportFormat, setExportFormat] = useState('word');
     const [importFormat, setImportFormat] = useState('word');
+    const normalizeTextValue = (value) => String(value ?? '').trim();
     const [formData, setFormData] = useState({
         date: new Date().toISOString().split('T')[0],
         documents: {
@@ -40,7 +41,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         },
         office: '',
         signatureName: `${employee?.first_name || ''} ${employee?.middle_name || ''} ${employee?.last_name || ''}`.trim(),
-        contactNo: employee?.contact || '',
+        contactNo: String(employee?.contact ?? ''),
         firstName: employee?.first_name || '',
         middleName: employee?.middle_name || '',
         familyName: employee?.last_name || '',
@@ -348,19 +349,19 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         }
 
         // Validation: Check if purpose is filled
-        if (!formData.purpose || formData.purpose.trim() === '') {
+        if (normalizeTextValue(formData.purpose) === '') {
             alert('Please provide a purpose for your request');
             return;
         }
 
         // Validation: Check if office is filled
-        if (!formData.office || formData.office.trim() === '') {
+        if (normalizeTextValue(formData.office) === '') {
             alert('Please provide the office information');
             return;
         }
 
         // Validation: Check if contact number is filled
-        if (!formData.contactNo || formData.contactNo.trim() === '') {
+        if (normalizeTextValue(formData.contactNo) === '') {
             alert('Please provide a contact number');
             return;
         }
@@ -385,7 +386,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             if ((data.success && !data.error) || (data.request_id && !data.error)) {
                 setSuccessMessage('Request submitted successfully! The HR head will review your request.');
                 setTimeout(() => {
-                    window.location.href = '/employee_dashboard';
+                    window.location.href = role === 'head' ? '/head_dashboard' : '/employee_dashboard';
                 }, 2000);
             } else if (data.error) {
                 setSuccessMessage(`Error submitting request: ${data.error}`);
@@ -421,8 +422,8 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
 
                 <Header
                     user={employee}
-                    role="employee"
-                    accountLabel="Employee Account"
+                    role={role}
+                    accountLabel={role === 'head' ? 'Head Account' : 'Employee Account'}
                     unreadNotifications={unreadNotifications}
                 />
 
@@ -483,7 +484,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                             {/* Back Arrow Link - inside card, above title */}
                             <button
                                 type="button"
-                                onClick={() => window.history.back()}
+                                onClick={() => window.location.href = role === 'head' ? '/head_dashboard' : '/employee_dashboard'}
                                 className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors font-medium bg-transparent"
                                 aria-label="Back to Dashboard"
                             >

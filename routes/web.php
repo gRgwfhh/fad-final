@@ -85,6 +85,7 @@ Route::post('/admin/register', [AdminController::class, 'store'])->name('admin.s
 Route::get('/admin/dashboard', [CustomAuthController::class, 'adminDashboard'])->name('admin.dashboard');
 Route::post('/admin/profile/update', [CustomAuthController::class, 'updateAdminProfile'])->name('admin.profile.update');
 Route::get('/admin/manage-accounts', [CustomAuthController::class, 'manageAccounts'])->name('admin.manage-accounts');
+Route::put('/admin/manage-accounts/{accountType}/{accountId}', [CustomAuthController::class, 'updateManagedAccount'])->name('admin.manage-accounts.update');
 Route::get('/admin/audit-logs', [CustomAuthController::class, 'auditLogs'])->name('admin.audit-logs');
 Route::get('/admin/reset-password', [AdminController::class, 'showResetPassword'])->name('admin.password.reset');
 Route::post('/admin/reset-password', [AdminController::class, 'resetPassword'])->name('admin.password.reset.post');
@@ -118,7 +119,7 @@ Route::post('/request/submit', [App\Http\Controllers\RequestController::class, '
 Route::post('/procurement/submit', [App\Http\Controllers\ProcurementController::class, 'submitRequest'])->name('procurement.submit');
 Route::post('/procurement/approve', [App\Http\Controllers\ProcurementController::class, 'approveRequest'])->name('procurement.approve');
 Route::post('/procurement/reject', [App\Http\Controllers\ProcurementController::class, 'rejectRequest'])->name('procurement.reject');
-Route::get('/head/procurement/requests', [App\Http\Controllers\CustomAuthController::class, 'headProcurementRequests'])->name('head.procurement.requests');
+Route::get('/head/procurement/requests', [App\Http\Controllers\CustomAuthController::class, 'requestsPage'])->name('head.procurement.requests');
 
 // RFQ routes
 Route::get('/employee/rfq/create/{procurementRequestId}', [App\Http\Controllers\RFQController::class, 'showForm'])->name('rfq.create');
@@ -126,7 +127,7 @@ Route::get('/employee/rfq/status/{procurementRequestId}', [App\Http\Controllers\
 Route::post('/rfq/submit', [App\Http\Controllers\RFQController::class, 'submitRequest'])->name('rfq.submit');
 Route::post('/rfq/approve', [App\Http\Controllers\RFQController::class, 'approveRequest'])->name('rfq.approve');
 Route::post('/rfq/reject', [App\Http\Controllers\RFQController::class, 'rejectRequest'])->name('rfq.reject');
-Route::get('/head/rfq/requests', [App\Http\Controllers\CustomAuthController::class, 'headRFQRequests'])->name('head.rfq.requests');
+Route::get('/head/rfq/requests', [App\Http\Controllers\CustomAuthController::class, 'requestsPage'])->name('head.rfq.requests');
 
 // Budget routes
 Route::post('/budget/submit', [App\Http\Controllers\BudgetController::class, 'submitRequest'])->name('budget.submit');

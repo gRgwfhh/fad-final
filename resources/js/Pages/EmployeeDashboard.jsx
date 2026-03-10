@@ -342,6 +342,44 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
         setPdfPreviewUrl(null); // Reset PDF preview when opening modal
     };
 
+    const handleViewRejectedRequest = async (request) => {
+        setModalLoading(true);
+        setShowModal(true);
+        setPdfPreviewUrl(null);
+
+        const isPcv = isPcvRequest(request);
+        const isConpca = isConpcaRequest(request);
+        const isPr = isApprovedPrRequest(request);
+        const isRfq = isApprovedRfqRequest(request);
+        const shouldFetchRealData = isHrRequest(request) || isPcv || isConpca || isPr || isRfq;
+        const requestType = isPcv ? 'pcv' : isConpca ? 'conpca' : isPr ? 'pr' : isRfq ? 'rfq' : 'hr';
+
+        if (shouldFetchRealData) {
+            const realData = await fetchApprovedRequest(request.id, requestType, request);
+            if (realData) {
+                setSelectedRequest({
+                    ...realData,
+                    form_type: realData.form_type || (isPcv ? 'PCV' : isConpca ? 'CONPCA Document' : request.form_type),
+                    title: realData.title || request.title,
+                    request_code: realData.request_code || realData.pcv_no || request.request_code,
+                    request_source: realData.request_source || request.request_source,
+                    requestType: 'rejected',
+                    isPcv,
+                    isConpca,
+                    isPr,
+                    isRfq,
+                    rejection_reason: realData.rejection_reason || request.rejection_reason || '',
+                });
+            } else {
+                setSelectedRequest({ ...request, requestType: 'rejected', isPcv, isConpca, isPr, isRfq });
+            }
+        } else {
+            setSelectedRequest({ ...request, requestType: 'rejected' });
+        }
+
+        setModalLoading(false);
+    };
+
     const handleLiquidatedCardClick = async (request) => {
         setModalLoading(true);
         setShowModal(true);
@@ -436,8 +474,8 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
 
     const buildPrPdfBlob = async (request) => {
         const pdf = new jsPDF('p', 'mm', 'a4');
-        const lineColor = [68, 68, 68];
-        const borderWidth = 0.2;
+        const lineColor = [0, 0, 0];
+        const borderWidth = 0.35;
         const pageWidth = 210;
         const marginX = 8;
         const contentWidth = pageWidth - (marginX * 2);
@@ -454,8 +492,14 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
             : Array.isArray(prFormData.items)
                 ? prFormData.items
                 : [];
-        const requestedBy = request?.requested_by || prFormData.requested_by || {};
-        const approvedBy = request?.approved_by || prFormData.approved_by || {};
+        const requestedByRaw = request?.requested_by || prFormData.requested_by || {};
+        const approvedByRaw = request?.approved_by || prFormData.approved_by || {};
+        const requestedBy = typeof requestedByRaw === 'string'
+            ? (parseFormData(requestedByRaw) || {})
+            : requestedByRaw;
+        const approvedBy = typeof approvedByRaw === 'string'
+            ? (parseFormData(approvedByRaw) || {})
+            : approvedByRaw;
 
         const formatMoney = (value) => {
             const num = Number(value);
@@ -470,7 +514,12 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
             return `${request?.first_name || ''} ${request?.last_name || ''}`.trim();
         };
 
-        const getRequestedDesignation = () => requestedBy.designation || '';
+        const getRequestedDesignation = () => {
+            if (requestedBy.designation) return requestedBy.designation;
+            if (request?.designation_name) return request.designation_name;
+            if (request?.designation) return request.designation;
+            return request?.submitted_by_head ? 'Department Head' : 'Employee';
+        };
         const getApprovedName = () => approvedBy.printedName || approvedBy.name || '';
         const getApprovedDesignation = () => approvedBy.designation || '';
 
@@ -552,8 +601,13 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
         const rowH = 6;
         const totalH = 8;
         const tableX = marginX;
+        const tableTopY = cursorY;
+        const tableBottomY = tableTopY + tableHeaderH + (rows.length * rowH) + totalH;
 
         pdf.rect(tableX, cursorY, contentWidth, tableHeaderH);
+        // Keep continuous outer edges from header to total row.
+        pdf.line(tableX, tableTopY, tableX, tableBottomY);
+        pdf.line(tableX + contentWidth, tableTopY, tableX + contentWidth, tableBottomY);
         let runningX = tableX;
         columns.slice(0, -1).forEach((w) => {
             runningX += w;
@@ -638,21 +692,23 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
 
         const reqLineY = cursorY + 14;
         const appLineY = cursorY + 14;
-        pdf.line(marginX + 20, reqLineY, marginX + (contentWidth / 2) - 2, reqLineY);
-        pdf.line(marginX + (contentWidth / 2) + 20, appLineY, marginX + contentWidth - 2, appLineY);
-        pdf.text(getRequestedName(), marginX + 22, reqLineY - 1.5);
-        pdf.text(getApprovedName(), marginX + (contentWidth / 2) + 22, appLineY - 1.5);
+        const leftCenterX = marginX + (contentWidth / 4);
+        const rightCenterX = marginX + ((contentWidth * 3) / 4);
+        pdf.line(marginX, reqLineY, marginX + (contentWidth / 2), reqLineY);
+        pdf.line(marginX + (contentWidth / 2), appLineY, marginX + contentWidth, appLineY);
+        pdf.text(getRequestedName(), leftCenterX, reqLineY - 1.5, { align: 'center' });
+        pdf.text(getApprovedName(), rightCenterX, appLineY - 1.5, { align: 'center' });
         pdf.setFontSize(8.5);
-        pdf.text(getRequestedDesignation(), marginX + 22, reqLineY + 4);
-        pdf.text(getApprovedDesignation(), marginX + (contentWidth / 2) + 22, appLineY + 4);
+        pdf.text(getRequestedDesignation(), leftCenterX, reqLineY + 4, { align: 'center' });
+        pdf.text(getApprovedDesignation(), rightCenterX, appLineY + 4, { align: 'center' });
 
         return pdf.output('blob');
     };
 
     const buildRfqPdfBlob = async (request) => {
         const pdf = new jsPDF('p', 'mm', 'a4');
-        const lineColor = [68, 68, 68];
-        const borderWidth = 0.2;
+        const lineColor = [0, 0, 0];
+        const borderWidth = 0.35;
         const pageWidth = 210;
         const marginX = 8;
         const contentWidth = pageWidth - (marginX * 2);
@@ -899,17 +955,26 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
             // Store original styles
             const originalBackground = documentRef.current.style.background;
             const originalBackgroundColor = documentRef.current.style.backgroundColor;
+            const originalTextColor = documentRef.current.style.color;
             const parentElement = documentRef.current.parentElement;
             const originalParentBackground = parentElement?.style.background;
             const originalParentBackgroundColor = parentElement?.style.backgroundColor;
 
+            // Force high-contrast text for captured PDFs.
+            const textElements = Array.from(documentRef.current.querySelectorAll('*'));
+            const originalElementColors = textElements.map((el) => el.style.color);
+
             // Apply clean styles for PDF capture
             documentRef.current.style.background = 'white';
             documentRef.current.style.backgroundColor = 'white';
+            documentRef.current.style.color = '#000000';
             if (parentElement) {
                 parentElement.style.background = 'white';
                 parentElement.style.backgroundColor = 'white';
             }
+            textElements.forEach((el) => {
+                el.style.color = '#000000';
+            });
 
             const canvas = await html2canvas(documentRef.current, {
                 scale: 2,
@@ -924,10 +989,14 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
             // Restore original styles
             documentRef.current.style.background = originalBackground;
             documentRef.current.style.backgroundColor = originalBackgroundColor;
+            documentRef.current.style.color = originalTextColor;
             if (parentElement) {
                 parentElement.style.background = originalParentBackground || '';
                 parentElement.style.backgroundColor = originalParentBackgroundColor || '';
             }
+            textElements.forEach((el, index) => {
+                el.style.color = originalElementColors[index] || '';
+            });
 
             const imgData = canvas.toDataURL('image/png');
             const pdf = new jsPDF('p', 'mm', 'a4');
@@ -1012,8 +1081,8 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
     const underlineStyle = {
         display: 'inline-block',
         borderBottom: '1px solid #000',
-        padding: '0 2px 3px',
-        lineHeight: '1.4',
+        padding: '0 2px 4px',
+        lineHeight: '1.45',
         verticalAlign: 'baseline',
     };
 
@@ -1088,7 +1157,7 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
                                 onClick={() => setShowRequestToggle(true)}
                                 className="flex items-center justify-center gap-2 bg-white text-[#091538] px-10 py-2.5 rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105 font-bold text-base italic"
                             >
-                                <span>VIEW</span>
+                                <span>VIEW REQUEST STATUS</span>
                             </button>
                         </div>
                     )}
@@ -1233,7 +1302,7 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
                                                 rejectedViewMap[selectedRequestType].map((req) => (
                                                     <div
                                                         key={req.id}
-                                                        onClick={() => handleRequestClick(req, 'rejected')}
+                                                        onClick={() => handleViewRejectedRequest(req)}
                                                         className={`p-3 bg-gray-50 rounded-lg border-l-4 hover:bg-gray-100 transition-colors cursor-pointer ${
     isPcvRequest(req)
         ? 'border-blue-500'
@@ -1422,6 +1491,14 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
                                             <X size={24} className="text-white" />
                                         </button>
                                     </div>
+                                    {selectedRequest.requestType === 'rejected' && (
+                                        <div className="px-8 pt-5 pb-0 bg-white">
+                                            <div className="bg-red-50 border border-red-300 rounded-lg p-4">
+                                                <p className="text-sm font-bold text-red-800 uppercase tracking-wide">Reason for Rejection</p>
+                                                <p className="text-sm text-red-700 mt-2 leading-relaxed">{selectedRequest.rejection_reason || 'No reason provided.'}</p>
+                                            </div>
+                                        </div>
+                                    )}
                                     {(selectedRequest.requestType === 'approved' || selectedRequest.requestType === 'liquidation') && (isHrRequest(selectedRequest) || isPcvRequest(selectedRequest) || isConpcaRequest(selectedRequest) || selectedRequest.isPr || isApprovedPrRequest(selectedRequest) || isApprovedRfqRequest(selectedRequest)) && (
                                         <div className="px-8 pt-5 pb-0 bg-white">
                                             <div className="flex gap-4">
@@ -1876,7 +1953,12 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
                                                             return fallback;
                                                         };
 
-                                                        const getRequestedDesignation = () => requestedBy.designation || '';
+                                                        const getRequestedDesignation = () => {
+                                                            if (requestedBy.designation) return requestedBy.designation;
+                                                            if (selectedRequest?.designation_name) return selectedRequest.designation_name;
+                                                            if (selectedRequest?.designation) return selectedRequest.designation;
+                                                            return selectedRequest?.submitted_by_head ? 'Department Head' : 'Employee';
+                                                        };
                                                         const getApprovedName = () => approvedBy.printedName || approvedBy.name || '';
                                                         const getApprovedDesignation = () => approvedBy.designation || '';
 

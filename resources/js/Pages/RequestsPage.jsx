@@ -30,7 +30,9 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const normalizedHeadDepartment = String(head?.department || '').toLowerCase();
     const isHrHead = normalizedHeadDepartment === 'hr' || normalizedHeadDepartment.includes('human resource');
     const isProcurementHead = normalizedHeadDepartment.includes('procurement') || normalizedHeadDepartment.includes('supplies');
-    const canViewLiquidations = normalizedHeadDepartment === 'budget' || normalizedHeadDepartment === 'budgeting';
+    const isAccountingHead = normalizedHeadDepartment.includes('account');
+    const isBudgetHead = normalizedHeadDepartment === 'budget' || normalizedHeadDepartment === 'budgeting';
+    const canViewLiquidations = normalizedHeadDepartment === 'budget' || normalizedHeadDepartment === 'budgeting' || liquidations.length > 0;
     const formatDepartmentName = (department) => (
         String(department || '').toLowerCase() === 'budgeting' ? 'Budget' : department
     );
@@ -40,7 +42,97 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         return formType === 'RFQ' ? 'RFQ' : 'PR';
     };
 
+    const getAccountingRequestType = (request) => {
+        const requestSource = String(request?.request_source || '').toLowerCase();
+        const documentType = String(request?.document_type || '').toLowerCase();
+        const formType = String(request?.form_type || '').toLowerCase();
+        const title = String(request?.title || '').toLowerCase();
+
+        if (requestSource === 'conpca_documents' || ['cnpca', 'conpca'].includes(documentType) || formType.includes('conpca') || formType.includes('cnpca') || title.includes('conpca') || title.includes('cnpca')) {
+            return 'CONPCA';
+        }
+
+        if (requestSource === 'accounting_documents' || documentType === 'coaf' || formType.includes('coaf') || title.includes('coaf')) {
+            return 'COAF';
+        }
+
+        return null;
+    };
+
+    const getBudgetRequestType = (request) => {
+        const requestSource = String(request?.request_source || '').toLowerCase();
+        const formType = String(request?.form_type || '').toLowerCase();
+        const title = String(request?.title || '').toLowerCase();
+        const department = String(request?.department || '').toLowerCase();
+
+        if (requestSource === 'budget_requests' || formType.includes('pcv') || formType.includes('petty') || title.includes('pcv') || title.includes('petty') || department.includes('budget')) {
+            return 'PCV';
+        }
+
+        return null;
+    };
+
+    const getRequestSource = (request) => {
+        const explicitSource = String(request?.request_source || '').toLowerCase();
+        if (explicitSource) return explicitSource;
+
+        const formType = String(request?.form_type || '').toLowerCase();
+        const department = String(request?.department || '').toLowerCase();
+
+        if (formType === 'rfq') return 'rfq';
+        if (formType === 'pr' || formType === 'aoq' || department.includes('procurement') || department.includes('supplies')) return 'procurement_requests';
+        if (formType.includes('pcv') || department.includes('budget')) return 'budget_requests';
+        if (formType.includes('coaf') || formType.includes('conpca') || formType.includes('cnpca') || department.includes('accounting')) return 'accounting_documents';
+        return 'requests';
+    };
+
+    const isHrRequestType = (request) => getRequestSource(request) === 'requests';
+
     const isProcurementTypeMatch = (request) => {
+        if (procurementTypeFilter === 'liquidations') {
+            return currentTab === 'liquidations';
+        }
+
+        if (procurementTypeFilter === 'mine') {
+            return request?.submitted_by_head === true;
+        }
+
+        if (isHrHead && currentTab !== 'liquidations') {
+            if (procurementTypeFilter === 'all') {
+                return true;
+            }
+
+            if (procurementTypeFilter === 'HR') {
+                return isHrRequestType(request);
+            }
+
+            return true;
+        }
+
+        if (isAccountingHead && currentTab !== 'liquidations') {
+            if (procurementTypeFilter === 'all') {
+                return true;
+            }
+
+            if (procurementTypeFilter === 'CONPCA' || procurementTypeFilter === 'COAF') {
+                return getAccountingRequestType(request) === procurementTypeFilter;
+            }
+
+            return true;
+        }
+
+        if (isBudgetHead && currentTab !== 'liquidations') {
+            if (procurementTypeFilter === 'all') {
+                return true;
+            }
+
+            if (procurementTypeFilter === 'PCV') {
+                return getBudgetRequestType(request) === 'PCV';
+            }
+
+            return true;
+        }
+
         if (!isProcurementHead || currentTab === 'liquidations' || procurementTypeFilter === 'all') {
             return true;
         }
@@ -58,9 +150,41 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                     ? liquidations
                     : pendingRequests;
 
-    const allRequests = tabRequests.filter(isProcurementTypeMatch);
+    const allRequests = tabRequests.filter((request) => isProcurementTypeMatch(request));
 
     const getCountByFilter = (requests) => requests.filter((request) => {
+        if (procurementTypeFilter === 'mine') return request?.submitted_by_head === true;
+
+        if (isHrHead) {
+            if (procurementTypeFilter === 'all') {
+                return true;
+            }
+
+            if (procurementTypeFilter === 'HR') {
+                return isHrRequestType(request);
+            }
+        }
+
+        if (isAccountingHead) {
+            if (procurementTypeFilter === 'all') {
+                return true;
+            }
+
+            if (procurementTypeFilter === 'CONPCA' || procurementTypeFilter === 'COAF') {
+                return getAccountingRequestType(request) === procurementTypeFilter;
+            }
+        }
+
+        if (isBudgetHead) {
+            if (procurementTypeFilter === 'all') {
+                return true;
+            }
+
+            if (procurementTypeFilter === 'PCV') {
+                return getBudgetRequestType(request) === 'PCV';
+            }
+        }
+
         if (!isProcurementHead || procurementTypeFilter === 'all') {
             return true;
         }
@@ -71,10 +195,23 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
     const pendingCount = getCountByFilter(pendingRequests);
     const approvedCount = getCountByFilter(approvedRequests);
     const rejectedCount = getCountByFilter(rejectedRequests);
+    const liquidationsCount = procurementTypeFilter === 'mine'
+        ? liquidations.filter((request) => request?.submitted_by_head === true).length
+        : liquidations.length;
+
+    const handleTypeFilterChange = (value) => {
+        setProcurementTypeFilter(value);
+        setCurrentPage(1);
+
+        if (value === 'liquidations' && canViewLiquidations) {
+            setCurrentTab('liquidations');
+        }
+    };
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
         const requestIdParam = params.get('request_id');
+        const requestSourceParam = (params.get('request_source') || '').toLowerCase();
         const requestedTab = params.get('tab');
         const notificationType = (params.get('notification_type') || '').toLowerCase();
 
@@ -82,6 +219,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
             if (typeof window === 'undefined') return;
             const nextParams = new URLSearchParams(window.location.search);
             nextParams.delete('request_id');
+            nextParams.delete('request_source');
             nextParams.delete('notification_type');
             const next = `${window.location.pathname}${nextParams.toString() ? `?${nextParams.toString()}` : ''}`;
             window.history.replaceState({}, '', next);
@@ -106,12 +244,15 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         const matchesRequestId = (req) => {
             const rowId = req?.id;
             const altId = req?.request_id;
+            const sourceMatches = !requestSourceParam || getRequestSource(req) === requestSourceParam;
 
             return (
-                String(rowId) === requestIdParam ||
-                String(altId) === requestIdParam ||
-                Number(rowId) === requestId ||
-                Number(altId) === requestId
+                sourceMatches && (
+                    String(rowId) === requestIdParam ||
+                    String(altId) === requestIdParam ||
+                    Number(rowId) === requestId ||
+                    Number(altId) === requestId
+                )
             );
         };
 
@@ -150,31 +291,16 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
             openModal(pendingMatch);
             cleanupNotificationQuery();
         } else if (requestedTab === 'pending') {
-            const fallbackPending = isBudgetNotification
-                ? pendingRequests.find((req) => isBudgetPcvRow(req))
-                : pendingRequests[0];
-
-            if (fallbackPending) {
-                setCurrentTab('pending');
-                openModal(fallbackPending);
-                cleanupNotificationQuery();
-            }
-
+            // Do not open a fallback row for notification deep links.
+            // A wrong fallback can open another user's request when IDs overlap across sources.
+            cleanupNotificationQuery();
             return;
         } else if (approvedMatch) {
             setCurrentTab('approved');
             openModal(approvedMatch);
             cleanupNotificationQuery();
         } else if (requestedTab === 'liquidations' && canViewLiquidations) {
-            const fallbackLiquidation = isBudgetNotification
-                ? liquidations.find((req) => isBudgetPcvRow(req))
-                : liquidations[0];
-
-            if (fallbackLiquidation) {
-                setCurrentTab('liquidations');
-                openModal(fallbackLiquidation);
-                cleanupNotificationQuery();
-            }
+            cleanupNotificationQuery();
         }
     }, [pendingRequests, approvedRequests, liquidations, canViewLiquidations]);
 
@@ -240,6 +366,38 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         return Math.ceil(dataLength / itemsPerPage);
     };
 
+    const getRequesterDisplayName = (request) => {
+        const explicitName = String(request?.requested_by_name || '').trim();
+        if (explicitName !== '') {
+            return explicitName;
+        }
+
+        const formData = parseFormData(request?.form_data) || {};
+        const formRequestedBy = formData?.requested_by && typeof formData.requested_by === 'object'
+            ? formData.requested_by
+            : {};
+
+        let directRequestedBy = {};
+        if (request?.requested_by) {
+            try {
+                directRequestedBy = typeof request.requested_by === 'string'
+                    ? JSON.parse(request.requested_by)
+                    : request.requested_by;
+            } catch {
+                directRequestedBy = {};
+            }
+        }
+
+        const requestedBy = Object.keys(formRequestedBy).length > 0 ? formRequestedBy : directRequestedBy;
+        const printedName = String(requestedBy?.printedName || '').trim();
+        if (printedName !== '') {
+            return printedName;
+        }
+
+        const composedName = `${request?.first_name || ''} ${request?.last_name || ''}`.trim();
+        return composedName || 'Unknown';
+    };
+
     // Handle Escape key to close modal
     useEffect(() => {
         const handleEscapeKey = (e) => {
@@ -274,15 +432,59 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
     const getProcurementFormData = (request) => {
         const formData = parseFormData(request.form_data);
-        if (!formData) return null;
+
+        let fallbackItems = [];
+        if (request?.items) {
+            try {
+                const parsedItems = typeof request.items === 'string' ? JSON.parse(request.items) : request.items;
+                fallbackItems = Array.isArray(parsedItems) ? parsedItems : [];
+            } catch {
+                fallbackItems = [];
+            }
+        }
+
+        let fallbackRequestedBy = {};
+        if (request?.requested_by) {
+            try {
+                fallbackRequestedBy = typeof request.requested_by === 'string'
+                    ? JSON.parse(request.requested_by)
+                    : request.requested_by;
+            } catch {
+                fallbackRequestedBy = {};
+            }
+        }
+
+        let fallbackApprovedBy = {};
+        if (request?.approved_by) {
+            try {
+                fallbackApprovedBy = typeof request.approved_by === 'string'
+                    ? JSON.parse(request.approved_by)
+                    : request.approved_by;
+            } catch {
+                fallbackApprovedBy = {};
+            }
+        }
+
+        if (!formData) {
+            return {
+                department: request.department || '',
+                section: request.section || '',
+                request_date: request.request_date || '',
+                purpose: request.purpose || '',
+                items: fallbackItems,
+                requested_by: fallbackRequestedBy,
+                approved_by: fallbackApprovedBy,
+            };
+        }
+
         return {
             department: formData.department || request.department || '',
             section: formData.section || '',
             request_date: formData.request_date || '',
             purpose: formData.purpose || request.purpose || '',
-            items: formData.items || [],
-            requested_by: formData.requested_by || {},
-            approved_by: formData.approved_by || {},
+            items: Array.isArray(formData.items) && formData.items.length > 0 ? formData.items : fallbackItems,
+            requested_by: formData.requested_by || fallbackRequestedBy,
+            approved_by: formData.approved_by || fallbackApprovedBy,
         };
     };
 
@@ -353,14 +555,518 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         return status === 'pending' || status === 'submitted';
     };
 
-    const generatePdfPreview = async () => {
-        if (!documentRef.current) {
-            console.error('Document ref is not available');
-            return null;
+    const loadImageDataUrl = (sources = []) => new Promise((resolve) => {
+        const sourceList = Array.isArray(sources) ? sources.filter(Boolean) : [];
+
+        if (sourceList.length === 0) {
+            resolve(null);
+            return;
         }
+
+        let currentIndex = 0;
+
+        const tryNext = () => {
+            if (currentIndex >= sourceList.length) {
+                resolve(null);
+                return;
+            }
+
+            const src = sourceList[currentIndex++];
+            const image = new window.Image();
+            image.crossOrigin = 'anonymous';
+
+            image.onload = () => {
+                try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = image.naturalWidth || image.width;
+                    canvas.height = image.naturalHeight || image.height;
+                    const context = canvas.getContext('2d');
+                    if (!context) {
+                        tryNext();
+                        return;
+                    }
+
+                    context.drawImage(image, 0, 0);
+                    resolve(canvas.toDataURL('image/png'));
+                } catch (error) {
+                    console.error('Failed to convert image to data URL:', error);
+                    tryNext();
+                }
+            };
+
+            image.onerror = () => {
+                tryNext();
+            };
+
+            image.src = src;
+        };
+
+        tryNext();
+    });
+
+    const buildPrPdfBlob = async (request) => {
+        const pdf = new jsPDF('p', 'mm', 'a4');
+        const lineColor = [0, 0, 0];
+        const borderWidth = 0.35;
+        const pageWidth = 210;
+        const marginX = 8;
+        const contentWidth = pageWidth - (marginX * 2);
+        let cursorY = 8;
+
+        const prFormData = parseFormData(request?.form_data) || {};
+        const prDepartment = request?.department || prFormData.department || '';
+        const prSection = request?.section || prFormData.section || '';
+        const prDate = request?.request_date || prFormData.request_date || request?.date || '';
+        const prNo = request?.pr_number || request?.request_code || 'Pending';
+        const purpose = request?.purpose || prFormData.purpose || '';
+        const items = Array.isArray(request?.items)
+            ? request.items
+            : Array.isArray(prFormData.items)
+                ? prFormData.items
+                : [];
+        const requestedByRaw = request?.requested_by || prFormData.requested_by || {};
+        const approvedByRaw = request?.approved_by || prFormData.approved_by || {};
+        const requestedBy = typeof requestedByRaw === 'string'
+            ? (parseFormData(requestedByRaw) || {})
+            : requestedByRaw;
+        const approvedBy = typeof approvedByRaw === 'string'
+            ? (parseFormData(approvedByRaw) || {})
+            : approvedByRaw;
+
+        const formatMoney = (value) => {
+            const num = Number(value);
+            return Number.isFinite(num)
+                ? num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                : '';
+        };
+
+        const getRequestedName = () => {
+            if (requestedBy.printedName) return requestedBy.printedName;
+            if (requestedBy.name) return requestedBy.name;
+            return `${request?.first_name || ''} ${request?.last_name || ''}`.trim();
+        };
+
+        const getRequestedDesignation = () => {
+            if (requestedBy.designation) return requestedBy.designation;
+            if (request?.designation_name) return request.designation_name;
+            if (request?.designation) return request.designation;
+            return request?.submitted_by_head ? 'Department Head' : 'Employee';
+        };
+        const getApprovedName = () => approvedBy.printedName || approvedBy.name || '';
+        const getApprovedDesignation = () => approvedBy.designation || '';
+
+        const totalAmount = items.reduce((sum, item) => {
+            const value = Number(item.totalCost ?? item.total_cost ?? item.amount ?? 0);
+            return Number.isFinite(value) ? sum + value : sum;
+        }, 0);
+
+        const normalizedItems = items.map((item, idx) => ({
+            type: 'item',
+            stockNo: item.stockNo || item.stock_no || String(idx + 1),
+            unit: item.unit || '',
+            description: item.description || '',
+            quantity: item.quantity || item.qty || '',
+            unitCost: item.unitCost ?? item.unit_cost,
+            totalCost: item.totalCost ?? item.total_cost ?? item.amount,
+        }));
+
+        const rows = [...normalizedItems];
+        if (normalizedItems.length > 0) {
+            rows.push({ type: 'marker', description: '***Nothing Follows***' });
+        }
+        while (rows.length < 20) {
+            rows.push({ type: 'blank' });
+        }
+
+        const headerImage = await loadImageDataUrl([
+            '/images/header.png',
+            '/FAD/public/images/header.png',
+            '/FAD/images/header.png',
+            '/images/header.png.png',
+        ]);
+
+        const headerHeight = 22;
+        pdf.setLineWidth(borderWidth);
+        pdf.setDrawColor(...lineColor);
+
+        if (headerImage) {
+            pdf.addImage(headerImage, 'PNG', marginX, cursorY, contentWidth, headerHeight);
+        } else {
+            pdf.rect(marginX, cursorY, contentWidth, headerHeight);
+            pdf.setFont('times', 'bold');
+            pdf.setFontSize(14);
+            pdf.text('Department of Migrant Workers', marginX + (contentWidth / 2), cursorY + 12, { align: 'center' });
+            pdf.setFont('times', 'normal');
+            pdf.setFontSize(10);
+            pdf.text('Republic of the Philippines', marginX + (contentWidth / 2), cursorY + 17, { align: 'center' });
+        }
+
+        cursorY += headerHeight;
+        pdf.line(marginX, cursorY, marginX + contentWidth, cursorY);
+
+        const titleHeight = 9;
+        pdf.rect(marginX, cursorY, contentWidth, titleHeight);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(11);
+        pdf.text('PURCHASE REQUEST', marginX + (contentWidth / 2), cursorY + 5.8, { align: 'center' });
+        cursorY += titleHeight;
+
+        const infoHeight = 16;
+        pdf.rect(marginX, cursorY, contentWidth, infoHeight);
+        const colW = contentWidth / 3;
+        pdf.line(marginX + colW, cursorY, marginX + colW, cursorY + infoHeight);
+        pdf.line(marginX + (colW * 2), cursorY, marginX + (colW * 2), cursorY + infoHeight);
+        pdf.line(marginX, cursorY + (infoHeight / 2), marginX + contentWidth, cursorY + (infoHeight / 2));
+
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(9.5);
+        pdf.text(`Department: ${prDepartment}`, marginX + 2, cursorY + 5.2);
+        pdf.text(`PR No.: ${prNo}`, marginX + colW + 2, cursorY + 5.2);
+        pdf.text(`Date: ${prDate}`, marginX + (colW * 2) + 2, cursorY + 5.2);
+        pdf.text(`Section: ${prSection}`, marginX + 2, cursorY + 13.2);
+        pdf.text('SAI No.:', marginX + colW + 2, cursorY + 13.2);
+        pdf.text('Date:', marginX + (colW * 2) + 2, cursorY + 13.2);
+        cursorY += infoHeight;
+
+        const columns = [40, 18, 56, 26, 28, 26];
+        const tableHeaderH = 8;
+        const rowH = 6;
+        const totalH = 8;
+        const tableX = marginX;
+        const tableTopY = cursorY;
+        const tableBottomY = tableTopY + tableHeaderH + (rows.length * rowH) + totalH;
+
+        pdf.rect(tableX, cursorY, contentWidth, tableHeaderH);
+        // Keep continuous outer edges from header to total row.
+        pdf.line(tableX, tableTopY, tableX, tableBottomY);
+        pdf.line(tableX + contentWidth, tableTopY, tableX + contentWidth, tableBottomY);
+        let runningX = tableX;
+        columns.slice(0, -1).forEach((w) => {
+            runningX += w;
+            pdf.line(runningX, cursorY, runningX, cursorY + tableHeaderH + (rows.length * rowH) + totalH);
+        });
+
+        const headers = ['Stock No.', 'Unit', 'Item Description', 'Quantity', 'Unit Cost', 'Total Cost'];
+        runningX = tableX;
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(9.5);
+        headers.forEach((text, idx) => {
+            const w = columns[idx];
+            pdf.text(text, runningX + (w / 2), cursorY + 5.2, { align: 'center' });
+            runningX += w;
+        });
+        cursorY += tableHeaderH;
+
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(9.2);
+        rows.forEach((row) => {
+            pdf.line(tableX, cursorY + rowH, tableX + contentWidth, cursorY + rowH);
+
+            let x = tableX;
+            const cells = row.type === 'item'
+                ? [
+                    row.stockNo || '',
+                    row.unit || '',
+                    row.description || '',
+                    String(row.quantity || ''),
+                    formatMoney(row.unitCost),
+                    formatMoney(row.totalCost),
+                ]
+                : row.type === 'marker'
+                    ? ['', '', row.description || '', '', '', '']
+                    : ['', '', '', '', '', ''];
+
+            cells.forEach((text, idx) => {
+                const w = columns[idx];
+                const isRight = idx === 4 || idx === 5;
+                const isCenter = idx === 3 || (row.type === 'marker' && idx === 2);
+
+                if (text) {
+                    if (row.type === 'marker' && idx === 2) {
+                        pdf.setFont('helvetica', 'italic');
+                        pdf.text(text, x + (w / 2), cursorY + 4.2, { align: 'center' });
+                        pdf.setFont('helvetica', 'normal');
+                    } else if (isRight) {
+                        pdf.text(text, x + w - 1.2, cursorY + 4.2, { align: 'right' });
+                    } else if (isCenter) {
+                        pdf.text(text, x + (w / 2), cursorY + 4.2, { align: 'center' });
+                    } else {
+                        pdf.text(text, x + 1.2, cursorY + 4.2);
+                    }
+                }
+
+                x += w;
+            });
+
+            cursorY += rowH;
+        });
+
+        pdf.rect(tableX, cursorY, contentWidth, totalH);
+        const totalLeftW = columns[0] + columns[1] + columns[2] + columns[3] + columns[4];
+        pdf.line(tableX + totalLeftW, cursorY, tableX + totalLeftW, cursorY + totalH);
+        pdf.text('TOTAL', tableX + (totalLeftW / 2), cursorY + 5.2, { align: 'center' });
+        pdf.text(formatMoney(totalAmount), tableX + contentWidth - 1.2, cursorY + 5.2, { align: 'right' });
+        cursorY += totalH;
+
+        const purposeH = 14;
+        pdf.rect(marginX, cursorY, contentWidth, purposeH);
+        pdf.text('Purpose:', marginX + 2, cursorY + 5);
+        const purposeLines = pdf.splitTextToSize(String(purpose || ''), contentWidth - 26);
+        pdf.text(purposeLines.slice(0, 2), marginX + 22, cursorY + 5);
+        cursorY += purposeH;
+
+        const signH = 24;
+        pdf.rect(marginX, cursorY, contentWidth, signH);
+        pdf.line(marginX + (contentWidth / 2), cursorY, marginX + (contentWidth / 2), cursorY + signH);
+        pdf.setFontSize(9);
+        pdf.text('Requested by', marginX + 2, cursorY + 5);
+        pdf.text('Approved by', marginX + (contentWidth / 2) + 2, cursorY + 5);
+
+        const reqLineY = cursorY + 14;
+        const appLineY = cursorY + 14;
+        const leftCenterX = marginX + (contentWidth / 4);
+        const rightCenterX = marginX + ((contentWidth * 3) / 4);
+        pdf.line(marginX, reqLineY, marginX + (contentWidth / 2), reqLineY);
+        pdf.line(marginX + (contentWidth / 2), appLineY, marginX + contentWidth, appLineY);
+        pdf.text(getRequestedName(), leftCenterX, reqLineY - 1.5, { align: 'center' });
+        pdf.text(getApprovedName(), rightCenterX, appLineY - 1.5, { align: 'center' });
+        pdf.setFontSize(8.5);
+        pdf.text(getRequestedDesignation(), leftCenterX, reqLineY + 4, { align: 'center' });
+        pdf.text(getApprovedDesignation(), rightCenterX, appLineY + 4, { align: 'center' });
+
+        return pdf.output('blob');
+    };
+
+    const buildRfqPdfBlob = async (request) => {
+        const pdf = new jsPDF('p', 'mm', 'a4');
+        const lineColor = [0, 0, 0];
+        const borderWidth = 0.35;
+        const pageWidth = 210;
+        const marginX = 8;
+        const contentWidth = pageWidth - (marginX * 2);
+        let cursorY = 8;
+
+        const rfqData = parseFormData(request?.form_data) || {};
+        const businessName = rfqData.businessName || request?.business_name || '';
+        const rfqDate = rfqData.date || request?.request_date || request?.date || '';
+        const address = rfqData.address || request?.address || '';
+        const items = Array.isArray(rfqData.items) ? rfqData.items : (Array.isArray(request?.items) ? request.items : []);
+        const canvassedBy = rfqData.canvassedBy || request?.canvassed_by || {};
+        const communicatedByRaw = rfqData.communicatedBy ?? request?.communicated_by ?? [];
+        const communicatedBy = Array.isArray(communicatedByRaw) ? communicatedByRaw : [communicatedByRaw];
+        const contact = communicatedBy[0] || {};
+        const approver = rfqData.approver || rfqData.approved_by || request?.approved_by || {};
+        const requirements = rfqData.requirements || request?.requirements || {};
+        const paymentTerms = rfqData.paymentTerms || request?.payment_terms || '';
+        const contactName = contact.name || contact.fullName || '';
+        const contactPosition = contact.position || contact.title || '';
+        const contactTinNo = contact.tinNo || contact.tin || '';
+        const contactPhone = contact.phone || contact.mobile || contact.mobileNo || '';
+        const contactEmail = contact.email || contact.emailAddress || '';
+        const contactDate = contact.date || rfqDate || '';
+
+        const formatMoney = (value) => {
+            const num = Number(value);
+            return Number.isFinite(num)
+                ? num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                : '';
+        };
+
+        const tnoLogo = await loadImageDataUrl([
+            '/images/tno.png',
+            '/images/tnf.png',
+        ]);
+        const bpLogo = await loadImageDataUrl(['/images/bp.png']);
+
+        pdf.setLineWidth(borderWidth);
+        pdf.setDrawColor(...lineColor);
+
+        const headerHeight = 20;
+        pdf.rect(marginX, cursorY, contentWidth, headerHeight);
+
+        if (tnoLogo) {
+            pdf.addImage(tnoLogo, 'PNG', marginX + 2, cursorY + 1.8, 14, 16.4);
+        }
+
+        if (bpLogo) {
+            pdf.addImage(bpLogo, 'PNG', marginX + contentWidth - 16, cursorY + 2.4, 12, 15.2);
+        }
+
+        pdf.setFont('times', 'normal');
+        pdf.setFontSize(6.5);
+        pdf.text('Republic of the Philippines', marginX + (contentWidth / 2), cursorY + 4.2, { align: 'center' });
+        pdf.setFont('times', 'bold');
+        pdf.setFontSize(9.2);
+        pdf.text('DEPARTMENT OF MIGRANT WORKERS', marginX + (contentWidth / 2), cursorY + 8.2, { align: 'center' });
+        pdf.setFont('times', 'normal');
+        pdf.setFontSize(6.3);
+        pdf.text('Regional Office X', marginX + (contentWidth / 2), cursorY + 11.2, { align: 'center' });
+        pdf.setFontSize(5.8);
+        pdf.text('YMCA Building, #91 J. Pacana St., Cagayan de Oro City, Misamis Oriental', marginX + (contentWidth / 2), cursorY + 14.2, { align: 'center' });
+        cursorY += headerHeight;
+
+        const titleH = 12;
+        pdf.rect(marginX, cursorY, contentWidth, titleH);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(10);
+        pdf.text('Request for Quotation', marginX + (contentWidth / 2), cursorY + 7.2, { align: 'center' });
+        cursorY += titleH;
+
+        const vendorH = 12;
+        pdf.rect(marginX, cursorY, contentWidth, vendorH);
+        pdf.line(marginX + 110, cursorY, marginX + 110, cursorY + vendorH);
+        pdf.line(marginX, cursorY + 6, marginX + contentWidth, cursorY + 6);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(8.4);
+        pdf.text('(BUSINESS NAME)', marginX + 2, cursorY + 4.5);
+        pdf.text(businessName, marginX + 2, cursorY + 10.5);
+        pdf.text('(DATE)', marginX + 112, cursorY + 4.5);
+        pdf.text(String(rfqDate), marginX + 112, cursorY + 10.5);
+        cursorY += vendorH;
+
+        const addressH = 6;
+        pdf.rect(marginX, cursorY, contentWidth, addressH);
+        pdf.text('(ADDRESS)', marginX + 2, cursorY + 4.3);
+        pdf.text(address, marginX + 30, cursorY + 4.3);
+        cursorY += addressH;
+
+        const noteH = 5;
+        pdf.rect(marginX, cursorY, contentWidth, noteH);
+        pdf.setFontSize(7.5);
+        pdf.text('Please furnish us your quotation (Government Price) of Articles mentioned hereunder for immediate purchase.', marginX + 2, cursorY + 3.6);
+        cursorY += noteH;
+
+        const columns = [10, 12, 12, 92, 34, 34];
+        const headers = ['Seq No.', 'Qty', 'Unit', 'Item Description', 'Unit Cost', 'Total Cost'];
+        const headerRowH = 7;
+        const bodyRowH = 6.4;
+        const minRows = 14;
+        const rows = [...items];
+        while (rows.length < minRows) rows.push({});
+
+        pdf.rect(marginX, cursorY, contentWidth, headerRowH);
+        let x = marginX;
+        columns.slice(0, -1).forEach((w) => {
+            x += w;
+            pdf.line(x, cursorY, x, cursorY + headerRowH + (rows.length * bodyRowH));
+        });
+
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.3);
+        x = marginX;
+        headers.forEach((label, idx) => {
+            pdf.text(label, x + (columns[idx] / 2), cursorY + 4.7, { align: 'center' });
+            x += columns[idx];
+        });
+        cursorY += headerRowH;
+
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(8.2);
+        rows.forEach((item, idx) => {
+            pdf.line(marginX, cursorY + bodyRowH, marginX + contentWidth, cursorY + bodyRowH);
+
+            const rowData = {
+                seqNo: item.seqNo || (item.description ? String(idx + 1) : ''),
+                qty: item.qty || item.quantity || '',
+                unit: item.unit || '',
+                description: item.description || '',
+                unitCost: item.unitCost ?? item.unit_cost,
+                totalCost: item.totalCost ?? item.total_cost ?? item.amount,
+            };
+
+            let colX = marginX;
+            pdf.text(String(rowData.seqNo || ''), colX + (columns[0] / 2), cursorY + 4.7, { align: 'center' });
+            colX += columns[0];
+            pdf.text(String(rowData.qty || ''), colX + (columns[1] / 2), cursorY + 4.7, { align: 'center' });
+            colX += columns[1];
+            pdf.text(String(rowData.unit || ''), colX + (columns[2] / 2), cursorY + 4.7, { align: 'center' });
+            colX += columns[2];
+            pdf.text(String(rowData.description || ''), colX + 1.2, cursorY + 4.7);
+            colX += columns[3];
+            pdf.text(formatMoney(rowData.unitCost), colX + columns[4] - 1.2, cursorY + 4.7, { align: 'right' });
+            colX += columns[4];
+            pdf.text(formatMoney(rowData.totalCost), colX + columns[5] - 1.2, cursorY + 4.7, { align: 'right' });
+
+            cursorY += bodyRowH;
+        });
+
+        cursorY += 5;
+        pdf.setFontSize(8.3);
+        pdf.text('Canvassed by:', marginX, cursorY);
+        pdf.text('Very truly yours,', marginX + 120, cursorY);
+        cursorY += 6;
+
+        const canvasserNames = [
+            canvassedBy.loggedInUser || `${request?.first_name || ''} ${request?.last_name || ''}`.trim(),
+            ...(Array.isArray(canvassedBy.additionalNames) ? canvassedBy.additionalNames.filter(Boolean) : []),
+        ].filter(Boolean);
+        pdf.setFont('helvetica', 'bold');
+        pdf.text(canvasserNames.join(', '), marginX, cursorY);
+        pdf.text((approver.name || '').toUpperCase(), marginX + 120, cursorY);
+        cursorY += 4;
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7.8);
+        pdf.text('Canvasser', marginX, cursorY);
+        pdf.text(approver.title || 'BAC Chairperson', marginX + 120, cursorY);
+        cursorY += 8;
+
+        pdf.setFontSize(7.5);
+        pdf.text(`NAME WITH SIGNATURE: ${contactName}`, marginX, cursorY);
+        pdf.text('PLEASE ANSWER:', marginX + 78, cursorY);
+        pdf.text('PAYMENT INFORMATION', marginX + 128, cursorY);
+        cursorY += 4.5;
+        pdf.text(`POSITION: ${contactPosition}`, marginX, cursorY);
+        pdf.text(`[${requirements.vat ? 'x' : ' '}] VAT     [${requirements.vat ? ' ' : 'x'}] NON-VAT`, marginX + 78, cursorY);
+        pdf.text('(PREFERABLY LANDBANK)', marginX + 128, cursorY);
+        cursorY += 4.5;
+        pdf.text(`DATE: ${contactDate}`, marginX, cursorY);
+        pdf.text(`[${requirements.businessPermit ? 'x' : ' '}] BUSINESS/MAYOR'S PERMIT`, marginX + 78, cursorY);
+        cursorY += 4.5;
+        pdf.text(`TIN NO.: ${contactTinNo}`, marginX, cursorY);
+        pdf.text(`[${requirements.taxClearance ? 'x' : ' '}] TAX CLEARANCE`, marginX + 78, cursorY);
+        cursorY += 4.5;
+        pdf.text(`PHONE / MOBILE NUMBER: ${contactPhone}`, marginX, cursorY);
+        pdf.text(`[${requirements.philReg ? 'x' : ' '}] PHILGEPS REGISTRATION`, marginX + 78, cursorY);
+        cursorY += 4.5;
+        pdf.text(`EMAIL ADDRESS (REQUIRED): ${contactEmail}`, marginX, cursorY);
+        cursorY += 4.5;
+        pdf.text(`Mode of Payment/Terms: ${paymentTerms}`, marginX, cursorY);
+
+        return pdf.output('blob');
+    };
+
+    const generatePdfPreview = async () => {
         setPdfLoading(true);
 
         try {
+            const isRfqDocument = selectedRequest && isRfqRequest(selectedRequest);
+            const isPrDocument = selectedRequest && isProcurementRequest(selectedRequest) && !isRfqDocument;
+
+            if (isRfqDocument) {
+                const pdfBlob = await buildRfqPdfBlob(selectedRequest);
+                if (pdfPreviewUrl) {
+                    URL.revokeObjectURL(pdfPreviewUrl);
+                }
+                const url = URL.createObjectURL(pdfBlob);
+                setPdfPreviewUrl(url);
+                return url;
+            }
+
+            if (isPrDocument) {
+                const pdfBlob = await buildPrPdfBlob(selectedRequest);
+                if (pdfPreviewUrl) {
+                    URL.revokeObjectURL(pdfPreviewUrl);
+                }
+                const url = URL.createObjectURL(pdfBlob);
+                setPdfPreviewUrl(url);
+                return url;
+            }
+
+            if (!documentRef.current) {
+                console.error('Document ref is not available');
+                return null;
+            }
+
             // Wait for all images to load
             const images = documentRef.current.querySelectorAll('img');
             const imageLoadPromises = Array.from(images).map(img => {
@@ -480,6 +1186,10 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
     const handleApprove = async () => {
         if (!selectedRequest) return;
+        if (selectedRequest?.submitted_by_head === true) {
+            setSuccessMessage('You cannot approve your own submitted request.');
+            return;
+        }
         
         setActionLoading(true);
         try {
@@ -553,6 +1263,10 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
     const handleReject = async () => {
         if (!selectedRequest) return;
+        if (selectedRequest?.submitted_by_head === true) {
+            setSuccessMessage('You cannot decline your own submitted request.');
+            return;
+        }
 
         const isProcurement = isProcurementRequest(selectedRequest);
         const isRfq = isRfqRequest(selectedRequest);
@@ -616,6 +1330,39 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         }
     };
 
+    const handleCreateRfq = async () => {
+        if (!selectedRequest) return;
+
+        setActionLoading(true);
+        try {
+            const response = await fetch(`/employee/rfq/status/${selectedRequest.id}`, {
+                headers: {
+                    Accept: 'application/json',
+                },
+            });
+
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || result?.success === false) {
+                setSuccessMessage(result?.error || 'Unable to verify RFQ status for this request.');
+                return;
+            }
+
+            if (result?.has_submitted_rfq) {
+                const rfqNumber = result?.rfq_number ? ` (${result.rfq_number})` : '';
+                const rfqStatus = result?.rfq_status ? ` - ${result.rfq_status}` : '';
+                setSuccessMessage(`RFQ already submitted${rfqNumber}${rfqStatus}.`);
+                return;
+            }
+
+            window.location.href = `/employee/rfq/create/${selectedRequest.id}`;
+        } catch (error) {
+            console.error('Error preparing RFQ form:', error);
+            setSuccessMessage('An error occurred while preparing the RFQ form.');
+        } finally {
+            setActionLoading(false);
+        }
+    };
+
     const formatDate = (dateString) => {
         if (!dateString) return '';
         const date = new Date(dateString);
@@ -623,16 +1370,28 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
         return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
     };
 
+    const getDeclineReason = (request) => {
+        const reason = request?.rejection_reason || request?.decline_reason || request?.reject_reason || request?.reason;
+        return String(reason || '').trim();
+    };
+
     const renderBudgetPcvDocument = (pcvDocument) => {
         return <PcvLiquidationDocument documentData={pcvDocument} />;
     };
 
     const selectedFormData = selectedRequest ? parseFormData(selectedRequest.form_data) : null;
+    const isOwnSubmission = selectedRequest?.submitted_by_head === true;
+    const canReviewPendingRequest = !!selectedRequest && isPendingStatus(selectedRequest.status) && !isOwnSubmission;
+    const canCreateRfqForSelected = !!selectedRequest
+        && selectedRequest.status === 'approved'
+        && isProcurementRequest(selectedRequest)
+        && !isRfqRequest(selectedRequest)
+        && isOwnSubmission;
     const underlineStyle = {
         display: 'inline-block',
         borderBottom: '1px solid #000',
-        padding: '0 2px 3px',
-        lineHeight: '1.4',
+        padding: '0 2px 4px',
+        lineHeight: '1.45',
         verticalAlign: 'baseline',
     };
 
@@ -811,35 +1570,46 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                     </button>
                                 </div>
                                 <div className="flex items-center gap-3">
-                                    {isProcurementHead && (
+                                    {(isProcurementHead || isAccountingHead || isBudgetHead || isHrHead) && (
                                         <div className="flex items-center gap-2">
                                             <label htmlFor="procurement-type-filter" className="text-sm font-bold uppercase text-gray-700">Filter</label>
                                             <select
                                                 id="procurement-type-filter"
                                                 value={procurementTypeFilter}
-                                                onChange={(e) => setProcurementTypeFilter(e.target.value)}
+                                                onChange={(e) => handleTypeFilterChange(e.target.value)}
                                                 className="border border-gray-300 rounded-lg px-3 py-2 text-sm font-semibold focus:outline-none focus:border-[#091538]"
                                             >
-                                                <option value="all">All (PR + RFQ)</option>
-                                                <option value="PR">PR only</option>
-                                                <option value="RFQ">RFQ only</option>
+                                                {isProcurementHead ? (
+                                                    <>
+                                                        <option value="all">All (PR + RFQ)</option>
+                                                        <option value="PR">PR only</option>
+                                                        <option value="RFQ">RFQ only</option>
+                                                    </>
+                                                ) : isHrHead ? (
+                                                    <>
+                                                        <option value="all">All requests</option>
+                                                        <option value="HR">HR Request</option>
+                                                    </>
+                                                ) : isAccountingHead ? (
+                                                    <>
+                                                        <option value="all">All (COAF + CONPCA)</option>
+                                                        <option value="COAF">COAF only</option>
+                                                        <option value="CONPCA">CONPCA only</option>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <option value="all">All requests</option>
+                                                        <option value="PCV">PCV only</option>
+                                                    </>
+                                                )}
+                                                <option value="mine">My Submission</option>
+                                                {canViewLiquidations && (
+                                                    <option value="liquidations">Liquidations</option>
+                                                )}
                                             </select>
                                         </div>
                                     )}
 
-                                    {canViewLiquidations && (
-                                        <button
-                                            type="button"
-                                            onClick={() => { setCurrentTab('liquidations'); setCurrentPage(1); }}
-                                            className={`px-6 py-3 rounded-full font-bold uppercase tracking-wide transition-all cursor-pointer ${
-                                                currentTab === 'liquidations'
-                                                    ? 'bg-[#091538] text-white'
-                                                    : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                                            }`}
-                                        >
-                                            Liquidations ({liquidations.length})
-                                        </button>
-                                    )}
                                 </div>
                             </div>
 
@@ -861,9 +1631,14 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                     getPaginatedData(allRequests, currentPage).map((row) => (
                                         <div key={row.row_uid || `${row.request_source || row.form_type || 'request'}-${row.id}`} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300">
                                             <div className="text-gray-700 font-medium">
-                                                {currentTab === 'liquidations'
-                                                    ? `${row.first_name || ''} ${row.last_name || ''}`.trim()
-                                                    : `${row.first_name} ${row.last_name}`}
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span>{getRequesterDisplayName(row)}</span>
+                                                    {row?.submitted_by_head === true && (
+                                                        <span className="text-[10px] px-2 py-0.5 rounded-full font-black bg-[#091538] text-white uppercase tracking-wide">
+                                                            My Submission
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
                                             <div className="text-gray-700">
                                                 {currentTab === 'liquidations' ? 'PCV' : row.form_type}
@@ -979,6 +1754,12 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                             {/* Modal Body */}
                             {selectedRequest && (
                                 <div className="p-8 bg-gray-50">
+                                    {isOwnSubmission && isPendingStatus(selectedRequest.status) && (
+                                        <div className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+                                            You cannot approve or decline your own submission. Only the assigned head for this request can review it.
+                                        </div>
+                                    )}
+
                                     {/* Check if this is a Budget PCV */}
                                     {isBudgetPcvDocument(selectedRequest) ? (
                                         <div className="space-y-6" id="budget-form-modal">
@@ -997,7 +1778,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 );
                                             })()}
 
-                                            {isPendingStatus(selectedRequest.status) && (
+                                            {canReviewPendingRequest && (
                                                 <div className="space-y-4 border-t border-gray-200 pt-4">
                                                     <div>
                                                         <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Approved By Name</label>
@@ -1040,7 +1821,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             )}
 
-                                            {isPendingStatus(selectedRequest.status) && (
+                                            {canReviewPendingRequest && (
                                                 <div className="flex gap-4 pt-6 border-t border-gray-200">
                                                     <button
                                                         onClick={closeModal}
@@ -1137,6 +1918,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
 
                                             return (
                                                 <div className="space-y-6">
+                                                    <div ref={documentRef} className="space-y-6">
                                                     <div className="grid grid-cols-2 gap-6">
                                                         <div>
                                                             <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Request ID</label>
@@ -1157,11 +1939,11 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     <div className="grid grid-cols-2 gap-6">
                                                         <div>
                                                             <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee</label>
-                                                            <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{getRequesterDisplayName(selectedRequest)}</p>
                                                         </div>
                                                         <div>
                                                             <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Date</label>
-                                                            <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.created_at ? formatDate(selectedRequest.created_at) : ''}</p>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{formatDate(selectedRequest.submitted_at || selectedRequest.created_at || selectedRequest.request_date || selectedRequest.date || rfqData?.date)}</p>
                                                         </div>
                                                     </div>
 
@@ -1246,8 +2028,9 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                         <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Payment Terms</label>
                                                         <p className="text-base text-gray-700 mt-2 leading-relaxed bg-gray-50 p-4 rounded-lg">{rfqData?.paymentTerms || 'N/A'}</p>
                                                     </div>
+                                                    </div>
 
-                                                    {selectedRequest.status === 'pending' && (
+                                                    {canReviewPendingRequest && (
                                                         <div className="space-y-4 border-t border-gray-200 pt-6">
                                                             <div>
                                                                 <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason <span className="text-red-500">*</span></label>
@@ -1287,13 +2070,21 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     )}
 
                                                     {selectedRequest.status !== 'pending' && (
-                                                        <div className="flex gap-4 pt-6 border-t border-gray-200">
-                                                            <button
-                                                                onClick={closeModal}
-                                                                className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
-                                                            >
-                                                                Close
-                                                            </button>
+                                                        <div className="space-y-4 pt-6 border-t border-gray-200">
+                                                            {selectedRequest.status === 'rejected' && getDeclineReason(selectedRequest) && (
+                                                                <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                                                                    <label className="text-xs uppercase font-black text-red-700 tracking-widest">Reason for Decline</label>
+                                                                    <p className="text-sm text-red-700 mt-2">{getDeclineReason(selectedRequest)}</p>
+                                                                </div>
+                                                            )}
+                                                            <div className="flex gap-4">
+                                                                <button
+                                                                    onClick={closeModal}
+                                                                    className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                                >
+                                                                    Close
+                                                                </button>
+                                                            </div>
                                                         </div>
                                                     )}
                                                 </div>
@@ -1305,6 +2096,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                             const procurementData = getProcurementFormData(selectedRequest);
                                             return (
                                                 <div className="space-y-6">
+                                                    <div ref={documentRef} className="space-y-6">
                                                     {/* Request ID and Status */}
                                                     <div className="grid grid-cols-2 gap-6">
                                                         <div>
@@ -1327,7 +2119,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                     <div className="grid grid-cols-2 gap-6">
                                                         <div>
                                                             <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee</label>
-                                                            <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
+                                                            <p className="text-lg font-bold text-gray-900 mt-2">{getRequesterDisplayName(selectedRequest)}</p>
                                                         </div>
                                                         <div>
                                                             <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Date</label>
@@ -1387,9 +2179,10 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                             </table>
                                                         </div>
                                                     </div>
+                                                    </div>
 
                                                     {/* Action Buttons for Procurement */}
-                                                    {selectedRequest.status === 'pending' && (
+                                                    {canReviewPendingRequest && (
                                                         <div className="space-y-4 border-t border-gray-200 pt-6">
                                                             <div>
                                                                 <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason <span className="text-red-500">*</span></label>
@@ -1436,6 +2229,16 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                                 >
                                                                     Close
                                                                 </button>
+                                                                {canCreateRfqForSelected && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={handleCreateRfq}
+                                                                        disabled={actionLoading}
+                                                                        className="flex-1 bg-blue-600 text-white font-black py-3 rounded-lg hover:bg-blue-700 transition-all uppercase tracking-widest disabled:opacity-50"
+                                                                    >
+                                                                        {actionLoading ? 'Preparing...' : 'Create RFQ'}
+                                                                    </button>
+                                                                )}
                                                                 {isBudgetRequest(selectedRequest) && (
                                                                     <Link
                                                                         href={`/employee/budget/request/${selectedRequest.id}`}
@@ -1483,10 +2286,16 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                         </div>
                                                     )}
                                                     {selectedRequest.status === 'rejected' && (
-                                                        <div className="flex gap-4 pt-6 border-t border-gray-200">
+                                                        <div className="space-y-4 pt-6 border-t border-gray-200">
+                                                            {getDeclineReason(selectedRequest) && (
+                                                                <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                                                                    <label className="text-xs uppercase font-black text-red-700 tracking-widest">Reason for Decline</label>
+                                                                    <p className="text-sm text-red-700 mt-2">{getDeclineReason(selectedRequest)}</p>
+                                                                </div>
+                                                            )}
                                                             <button 
                                                                 onClick={closeModal}
-                                                                className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
+                                                                className="w-full bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-all uppercase tracking-widest"
                                                             >
                                                                 Close
                                                             </button>
@@ -1517,7 +2326,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                             <div className="grid grid-cols-2 gap-6">
                                                 <div>
                                                     <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee</label>
-                                                    <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
+                                                    <p className="text-lg font-bold text-gray-900 mt-2">{getRequesterDisplayName(selectedRequest)}</p>
                                                 </div>
                                                 <div>
                                                     <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Document Type</label>
@@ -1584,14 +2393,14 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                 </div>
                                             )}
 
-                                            {selectedRequest.status === 'rejected' && selectedRequest.rejection_reason && (
+                                            {selectedRequest.status === 'rejected' && getDeclineReason(selectedRequest) && (
                                                 <div className="bg-red-50 border border-red-200 rounded-lg p-4">
                                                     <label className="text-xs uppercase font-black text-red-700 tracking-widest">Reason for Decline</label>
-                                                    <p className="text-sm text-red-700 mt-2">{selectedRequest.rejection_reason}</p>
+                                                    <p className="text-sm text-red-700 mt-2">{getDeclineReason(selectedRequest)}</p>
                                                 </div>
                                             )}
 
-                                            {isPendingStatus(selectedRequest.status) && (
+                                            {canReviewPendingRequest && (
                                                 <div className="space-y-4 border-t border-gray-200 pt-6">
                                                     <div>
                                                         <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason <span className="text-red-500">*</span></label>
@@ -1678,7 +2487,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                         <div className="grid grid-cols-2 gap-6">
                                             <div>
                                                 <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Employee Name</label>
-                                                <p className="text-lg font-bold text-gray-900 mt-2">{selectedRequest.first_name} {selectedRequest.last_name}</p>
+                                                <p className="text-lg font-bold text-gray-900 mt-2">{getRequesterDisplayName(selectedRequest)}</p>
                                             </div>
                                             <div>
                                                 <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Request Type</label>
@@ -1862,7 +2671,7 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                         )}
 
                                         {/* Action Buttons for HR Requests */}
-                                        {selectedRequest.status === 'pending' && (
+                                        {canReviewPendingRequest && (
                                             <div className="space-y-4 border-t border-gray-200 pt-6">
                                                 <div>
                                                     <label className="text-xs uppercase font-black text-gray-500 tracking-widest">Decline Reason <span className="text-red-500">*</span></label>
@@ -1949,10 +2758,10 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                         )}
                                         {selectedRequest.status === 'rejected' && (
                                             <div className="space-y-4 border-t border-gray-200 pt-6">
-                                                {selectedRequest.rejection_reason && (
+                                                {getDeclineReason(selectedRequest) && (
                                                     <div className="bg-red-50 border border-red-200 rounded-lg p-4">
                                                         <label className="text-xs uppercase font-black text-red-700 tracking-widest">Reason for Decline</label>
-                                                        <p className="text-sm text-red-700 mt-2 leading-relaxed">{selectedRequest.rejection_reason}</p>
+                                                        <p className="text-sm text-red-700 mt-2 leading-relaxed">{getDeclineReason(selectedRequest)}</p>
                                                     </div>
                                                 )}
                                                 <div className="flex gap-4">

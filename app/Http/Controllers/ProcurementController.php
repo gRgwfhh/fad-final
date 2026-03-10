@@ -7,12 +7,110 @@ use Illuminate\Support\Facades\DB;
 
 class ProcurementController extends Controller
 {
+    private function notifyProcurementSubmitter(int $employeeId, string $type, string $title, string $message, int $relatedRequestId): void
+    {
+        if ($employeeId <= 0) {
+            return;
+        }
+
+        DB::table('notifications')->insert([
+            'recipient_role' => 'employee',
+            'recipient_id' => $employeeId,
+            'type' => $type,
+            'title' => $title,
+            'message' => $message,
+            'related_request_id' => $relatedRequestId,
+            'is_read' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $submitterEmail = DB::table('employees')
+            ->where('id', $employeeId)
+            ->value('email');
+
+        if (empty($submitterEmail)) {
+            return;
+        }
+
+        $linkedHeads = DB::table('heads')
+            ->where('email', $submitterEmail)
+            ->get(['id']);
+
+        foreach ($linkedHeads as $head) {
+            DB::table('notifications')->insert([
+                'recipient_role' => 'head',
+                'recipient_id' => $head->id,
+                'type' => $type,
+                'title' => $title,
+                'message' => $message,
+                'related_request_id' => $relatedRequestId,
+                'is_read' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
+    private function isHeadReviewingOwnSubmission(int $headId, ?int $employeeId): bool
+    {
+        if ($headId <= 0 || !$employeeId) {
+            return false;
+        }
+
+        $head = DB::table('heads')->where('id', $headId)->select('email')->first();
+        if (!$head || empty($head->email)) {
+            return false;
+        }
+
+        return DB::table('employees')
+            ->where('id', $employeeId)
+            ->where('email', $head->email)
+            ->exists();
+    }
+
     /**
      * Submit a procurement request
      */
     public function submitRequest(Request $request)
     {
-        $employeeId = $request->session()->get('user_id');
+        $submitterRole = $request->session()->get('role');
+        $submitterId = (int) $request->session()->get('user_id');
+        $employeeId = $submitterId;
+
+        if ($submitterRole === 'head') {
+            $head = DB::table('heads')->where('id', $submitterId)->first();
+
+            if (!$head) {
+                return response()->json(['error' => 'Head record not found'], 404);
+            }
+
+            $mappedEmployee = DB::table('employees')->where('email', $head->email)->first();
+
+            if (!$mappedEmployee) {
+                $mappedEmployeeId = DB::table('employees')->insertGetId([
+                    'first_name' => $head->first_name,
+                    'middle_name' => $head->middle_name ?? null,
+                    'last_name' => $head->last_name,
+                    'dob' => !empty($head->dob) ? $head->dob : now()->toDateString(),
+                    'contact' => trim((string) ($head->contact ?? 'N/A')),
+                    'email' => $head->email,
+                    'password' => !empty($head->password) ? $head->password : bcrypt(\Illuminate\Support\Str::random(32)),
+                    'place_of_birth' => $head->place_of_birth ?? null,
+                    'profile_image' => $head->profile_image ?? null,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                $mappedEmployee = DB::table('employees')->where('id', $mappedEmployeeId)->first();
+            }
+
+            if (!$mappedEmployee) {
+                return response()->json(['error' => 'Unable to resolve linked employee profile for head'], 500);
+            }
+
+            $employeeId = (int) $mappedEmployee->id;
+        }
         
         if (!$employeeId) {
             return response()->json(['error' => 'Unauthorized'], 403);
@@ -120,6 +218,20 @@ class ProcurementController extends Controller
                 ]);
             }
 
+            if (in_array($submitterRole, ['employee', 'head'], true) && $submitterId > 0) {
+                DB::table('notifications')->insert([
+                    'recipient_role' => $submitterRole,
+                    'recipient_id' => $submitterId,
+                    'type' => 'procurement_request_submitted',
+                    'title' => 'Procurement Request Submitted',
+                    'message' => 'Your purchase request has been submitted and is pending review.',
+                    'related_request_id' => $requestId,
+                    'is_read' => false,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
             return response()->json(['success' => true, 'message' => 'Procurement request submitted successfully']);
         } catch (\Exception $e) {
             return response()->json(['error' => 'Error submitting request: ' . $e->getMessage()], 500);
@@ -152,6 +264,19 @@ class ProcurementController extends Controller
             if (!$procurementRequest) {
                 \Log::warning('Procurement request not found', ['request_id' => $validated['request_id']]);
                 return response()->json(['error' => 'Request not found'], 404);
+            }
+
+            if ($role === 'head') {
+                $isAssignedHead = (int) ($procurementRequest->assigned_to ?? 0) === (int) $userId
+                    && ($procurementRequest->assigned_role ?? null) === 'head';
+
+                if (!$isAssignedHead) {
+                    return response()->json(['error' => 'Only the assigned head can approve this request.'], 403);
+                }
+
+                if ($this->isHeadReviewingOwnSubmission((int) $userId, (int) ($procurementRequest->employee_id ?? 0))) {
+                    return response()->json(['error' => 'You cannot approve your own submitted request.'], 403);
+                }
             }
 
             \Log::info('Found procurement request', ['request' => $procurementRequest]);
@@ -208,19 +333,15 @@ class ProcurementController extends Controller
 
             \Log::info('Update result', ['updateResult' => $updateResult, 'request_id' => $validated['request_id']]);
 
-            // Notify employee about approval
+            // Notify submitter about approval (employee + linked head account if head-submitted)
             if ($procurementRequest && $procurementRequest->employee_id) {
-                DB::table('notifications')->insert([
-                    'recipient_role' => 'employee',
-                    'recipient_id' => $procurementRequest->employee_id,
-                    'type' => 'procurement_request_approved',
-                    'title' => 'Procurement Request Approved',
-                    'message' => 'Your purchase request (PR ' . $prNumber . ') has been approved.',
-                    'related_request_id' => $validated['request_id'],
-                    'is_read' => false,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
+                $this->notifyProcurementSubmitter(
+                    (int) $procurementRequest->employee_id,
+                    'procurement_request_approved',
+                    'Procurement Request Approved',
+                    'Your purchase request (PR ' . $prNumber . ') has been approved.',
+                    (int) $validated['request_id']
+                );
             }
 
             return response()->json(['success' => true, 'message' => 'Procurement request approved successfully', 'pr_number' => $prNumber]);
@@ -258,6 +379,20 @@ class ProcurementController extends Controller
             return response()->json(['error' => 'Request not found'], 404);
         }
 
+        $userId = (int) $request->session()->get('user_id');
+        if ($role === 'head') {
+            $isAssignedHead = (int) ($procurementRequest->assigned_to ?? 0) === $userId
+                && ($procurementRequest->assigned_role ?? null) === 'head';
+
+            if (!$isAssignedHead) {
+                return response()->json(['error' => 'Only the assigned head can decline this request.'], 403);
+            }
+
+            if ($this->isHeadReviewingOwnSubmission($userId, (int) ($procurementRequest->employee_id ?? 0))) {
+                return response()->json(['error' => 'You cannot decline your own submitted request.'], 403);
+            }
+        }
+
         // Update request status to rejected
         try {
             // Get the procurement request
@@ -274,19 +409,15 @@ class ProcurementController extends Controller
                     'updated_at' => now(),
                 ]);
 
-            // Notify the employee that their request was rejected
+            // Notify submitter about rejection (employee + linked head account if head-submitted)
             if ($procurementRequest && $procurementRequest->employee_id) {
-                DB::table('notifications')->insert([
-                    'recipient_role' => 'employee',
-                    'recipient_id' => $procurementRequest->employee_id,
-                    'type' => 'procurement_request_rejected',
-                    'title' => 'Procurement Request Rejected',
-                    'message' => 'Your procurement request has been rejected. Reason: ' . $validated['reason'],
-                    'related_request_id' => $procurementRequest->id,
-                    'is_read' => false,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
+                $this->notifyProcurementSubmitter(
+                    (int) $procurementRequest->employee_id,
+                    'procurement_request_rejected',
+                    'Procurement Request Rejected',
+                    'Your procurement request has been rejected. Reason: ' . $validated['reason'],
+                    (int) $procurementRequest->id
+                );
             }
 
             return response()->json(['success' => true, 'message' => 'Procurement request rejected successfully']);

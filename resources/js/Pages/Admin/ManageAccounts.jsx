@@ -1,26 +1,148 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Head, usePage } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import Header from '../../Components/Header';
 
 export default function ManageAccounts() {
-    const { admin, statistics = {}, heads = [], employees = [] } = usePage().props;
+    const { admin, statistics = {}, heads = [], employees = [], designations = [] } = usePage().props;
     const [activeTab, setActiveTab] = useState('all');
+    const [headsState, setHeadsState] = useState(heads);
+    const [employeesState, setEmployeesState] = useState(employees);
+    const [selectedAccount, setSelectedAccount] = useState(null);
+    const [isSaving, setIsSaving] = useState(false);
+    const [saveMessage, setSaveMessage] = useState('');
+    const [errors, setErrors] = useState({});
+    const [form, setForm] = useState({
+        first_name: '',
+        middle_name: '',
+        last_name: '',
+        email: '',
+        contact: '',
+        designation_id: '',
+        new_password: '',
+        new_password_confirmation: '',
+    });
 
-    const getDisplayAccounts = () => {
+    useEffect(() => {
+        setHeadsState(heads);
+    }, [heads]);
+
+    useEffect(() => {
+        setEmployeesState(employees);
+    }, [employees]);
+
+    const accounts = useMemo(() => {
+        const headRows = headsState.map((h) => ({ ...h, type: 'head', label: 'Head' }));
+        const employeeRows = employeesState.map((e) => ({ ...e, type: 'employee', label: 'Employee' }));
+
         if (activeTab === 'all') {
-            return [
-                ...heads.map(h => ({ ...h, type: 'Head' })),
-                ...employees.map(e => ({ ...e, type: 'Employee' }))
-            ];
-        } else if (activeTab === 'heads') {
-            return heads.map(h => ({ ...h, type: 'Head' }));
-        } else {
-            return employees.map(e => ({ ...e, type: 'Employee' }));
+            return [...headRows, ...employeeRows];
         }
+
+        if (activeTab === 'heads') {
+            return headRows;
+        }
+
+        return employeeRows;
+    }, [activeTab, employeesState, headsState]);
+
+    const openEditor = (account) => {
+        setSelectedAccount(account);
+        setSaveMessage('');
+        setErrors({});
+        setForm({
+            first_name: account.first_name || '',
+            middle_name: account.middle_name || '',
+            last_name: account.last_name || '',
+            email: account.email || '',
+            contact: account.contact || '',
+            designation_id: account.designation_id ?? '',
+            new_password: '',
+            new_password_confirmation: '',
+        });
     };
 
-    const accounts = getDisplayAccounts();
+    const closeEditor = () => {
+        setSelectedAccount(null);
+        setErrors({});
+        setSaveMessage('');
+    };
+
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+
+    const handleSave = async (e) => {
+        e.preventDefault();
+
+        if (!selectedAccount) {
+            return;
+        }
+
+        setIsSaving(true);
+        setSaveMessage('');
+        setErrors({});
+
+        try {
+            const payload = {
+                first_name: form.first_name,
+                middle_name: form.middle_name,
+                last_name: form.last_name,
+                email: form.email,
+                contact: form.contact,
+                designation_id: form.designation_id === '' ? null : Number(form.designation_id),
+                new_password: form.new_password,
+                new_password_confirmation: form.new_password_confirmation,
+            };
+
+            const res = await fetch(`/admin/manage-accounts/${selectedAccount.type}/${selectedAccount.id}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrfToken || '',
+                },
+                body: JSON.stringify(payload),
+            });
+
+            const data = await res.json();
+
+            if (!res.ok) {
+                if (data?.errors) {
+                    const mapped = {};
+                    Object.keys(data.errors).forEach((key) => {
+                        mapped[key] = Array.isArray(data.errors[key]) ? data.errors[key][0] : data.errors[key];
+                    });
+                    setErrors(mapped);
+                } else {
+                    setSaveMessage(data?.message || data?.error || 'Unable to update account.');
+                }
+                return;
+            }
+
+            const updated = {
+                ...data.account,
+                type: selectedAccount.type,
+                label: selectedAccount.label,
+            };
+
+            if (selectedAccount.type === 'head') {
+                setHeadsState((prev) => prev.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)));
+            } else {
+                setEmployeesState((prev) => prev.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)));
+            }
+
+            setSelectedAccount(updated);
+            setForm((prev) => ({
+                ...prev,
+                new_password: '',
+                new_password_confirmation: '',
+            }));
+            setSaveMessage(data?.message || 'Account updated successfully.');
+        } catch (error) {
+            setSaveMessage('Something went wrong while saving changes.');
+        } finally {
+            setIsSaving(false);
+        }
+    };
 
     return (
         <div className="min-h-screen bg-[#091538]" style={{ fontFamily: "'Montserrat', sans-serif" }}>
@@ -128,7 +250,7 @@ export default function ManageAccounts() {
                                         )}
                                         {/* Account Type Badge */}
                                         <div className="absolute top-3 right-3 bg-[#091538] text-white px-3 py-1 rounded-full text-xs font-black uppercase">
-                                            {account.type}
+                                            {account.label}
                                         </div>
                                     </div>
 
@@ -137,9 +259,30 @@ export default function ManageAccounts() {
                                         <h3 className="text-[#091538] font-black uppercase text-sm tracking-widest">
                                             {account.first_name} {account.last_name}
                                         </h3>
-                                        {account.email && (
-                                            <p className="text-gray-600 text-xs mt-2 truncate">{account.email}</p>
-                                        )}
+                                        <div className="mt-3 text-left bg-gray-50 rounded-xl p-3 space-y-2">
+                                            <div>
+                                                <p className="text-[10px] uppercase tracking-wide font-bold text-gray-500">Email</p>
+                                                <p className="text-xs text-gray-700 break-all">{account.email || 'Not set'}</p>
+                                            </div>
+                                            <div>
+                                                <p className="text-[10px] uppercase tracking-wide font-bold text-gray-500">Contact Number</p>
+                                                <p className="text-xs text-gray-700">{account.contact || 'Not set'}</p>
+                                            </div>
+                                            <div>
+                                                <p className="text-[10px] uppercase tracking-wide font-bold text-gray-500">Designation</p>
+                                                <p className="text-xs text-gray-700">{account.designation_name || 'Not set'}</p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="px-6 pb-6">
+                                        <button
+                                            type="button"
+                                            onClick={() => openEditor(account)}
+                                            className="w-full bg-[#091538] text-white text-xs font-black uppercase tracking-widest py-3 rounded-xl hover:opacity-90 transition-opacity"
+                                        >
+                                            Manage Account
+                                        </button>
                                     </div>
                                 </div>
                             ))
@@ -151,6 +294,142 @@ export default function ManageAccounts() {
                     </div>
                 </section>
             </main>
+
+            {selectedAccount && (
+                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+                    <div className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl overflow-hidden">
+                        <div className="px-6 py-4 bg-[#091538] text-white flex items-center justify-between">
+                            <h3 className="font-black uppercase tracking-widest text-sm">
+                                Manage {selectedAccount.label} Account
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={closeEditor}
+                                className="text-xs font-bold uppercase tracking-widest hover:opacity-80"
+                            >
+                                Close
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSave} className="p-6 space-y-4">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">First Name</label>
+                                    <input
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        value={form.first_name}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, first_name: e.target.value }))}
+                                    />
+                                    {errors.first_name && <p className="text-red-500 text-xs mt-1">{errors.first_name}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Middle Name</label>
+                                    <input
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        value={form.middle_name}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, middle_name: e.target.value }))}
+                                    />
+                                    {errors.middle_name && <p className="text-red-500 text-xs mt-1">{errors.middle_name}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Last Name</label>
+                                    <input
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        value={form.last_name}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, last_name: e.target.value }))}
+                                    />
+                                    {errors.last_name && <p className="text-red-500 text-xs mt-1">{errors.last_name}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Contact</label>
+                                    <input
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        value={form.contact}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, contact: e.target.value }))}
+                                    />
+                                    {errors.contact && <p className="text-red-500 text-xs mt-1">{errors.contact}</p>}
+                                </div>
+
+                                <div className="md:col-span-2">
+                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Email</label>
+                                    <input
+                                        type="email"
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        value={form.email}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
+                                    />
+                                    {errors.email && <p className="text-red-500 text-xs mt-1">{errors.email}</p>}
+                                </div>
+
+                                <div className="md:col-span-2">
+                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Designation</label>
+                                    <select
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
+                                        value={form.designation_id}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, designation_id: e.target.value }))}
+                                    >
+                                        <option value="">No designation</option>
+                                        {designations.map((designation) => (
+                                            <option key={designation.id} value={designation.id}>
+                                                {designation.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {errors.designation_id && <p className="text-red-500 text-xs mt-1">{errors.designation_id}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">New Password</label>
+                                    <input
+                                        type="password"
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        value={form.new_password}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, new_password: e.target.value }))}
+                                        placeholder="Leave blank to keep current"
+                                    />
+                                    {errors.new_password && <p className="text-red-500 text-xs mt-1">{errors.new_password}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Confirm Password</label>
+                                    <input
+                                        type="password"
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        value={form.new_password_confirmation}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, new_password_confirmation: e.target.value }))}
+                                    />
+                                </div>
+                            </div>
+
+                            {saveMessage && (
+                                <p className={`text-sm font-semibold ${Object.keys(errors).length ? 'text-red-600' : 'text-green-600'}`}>
+                                    {saveMessage}
+                                </p>
+                            )}
+
+                            <div className="flex items-center justify-end gap-3 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={closeEditor}
+                                    className="px-4 py-2 text-sm font-bold uppercase tracking-wide rounded-lg border border-gray-300 text-gray-700"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={isSaving}
+                                    className="px-4 py-2 text-sm font-black uppercase tracking-wide rounded-lg bg-[#091538] text-white disabled:opacity-60"
+                                >
+                                    {isSaving ? 'Saving...' : 'Save Changes'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

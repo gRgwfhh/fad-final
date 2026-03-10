@@ -9,6 +9,103 @@ use Inertia\Inertia;
 
 class BudgetController extends Controller
 {
+    private function resolveSessionEmployeeId(Request $request): ?int
+    {
+        $role = $request->session()->get('role');
+        $sessionUserId = (int) $request->session()->get('user_id');
+
+        if ($sessionUserId <= 0) {
+            return null;
+        }
+
+        if ($role === 'employee') {
+            return $sessionUserId;
+        }
+
+        if ($role === 'head') {
+            $head = DB::table('heads')
+                ->where('id', $sessionUserId)
+                ->select('email')
+                ->first();
+
+            if (!$head || empty($head->email)) {
+                return null;
+            }
+
+            $employeeId = DB::table('employees')
+                ->where('email', $head->email)
+                ->value('id');
+
+            return $employeeId ? (int) $employeeId : null;
+        }
+
+        return null;
+    }
+
+    private function notifyBudgetSubmitter(int $requestId, int $employeeId, string $type, string $title, string $message): void
+    {
+        if ($employeeId <= 0) {
+            return;
+        }
+
+        // Always notify the linked employee profile.
+        DB::table('notifications')->insert([
+            'recipient_role' => 'employee',
+            'recipient_id' => $employeeId,
+            'type' => $type,
+            'title' => $title,
+            'message' => $message,
+            'related_request_id' => $requestId,
+            'is_read' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // If this employee is a mirrored head account, notify that head account as well.
+        $submitterEmail = DB::table('employees')
+            ->where('id', $employeeId)
+            ->value('email');
+
+        if (empty($submitterEmail)) {
+            return;
+        }
+
+        $linkedHeads = DB::table('heads')
+            ->where('email', $submitterEmail)
+            ->get(['id']);
+
+        foreach ($linkedHeads as $head) {
+            DB::table('notifications')->insert([
+                'recipient_role' => 'head',
+                'recipient_id' => $head->id,
+                'type' => $type,
+                'title' => $title,
+                'message' => $message,
+                'related_request_id' => $requestId,
+                'is_read' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
+    private function isHeadReviewingOwnBudgetSubmission(int $headId, ?int $employeeId): bool
+    {
+        if ($headId <= 0 || !$employeeId) {
+            return false;
+        }
+
+        $head = DB::table('heads')->where('id', $headId)->select('email')->first();
+        if (!$head || empty($head->email)) {
+            return false;
+        }
+
+        return DB::table('employees')
+            ->where('id', $employeeId)
+            ->where('email', $head->email)
+            ->exists();
+    }
+
     // Submit a new PCV (Petty Cash Voucher) request
     public function submitRequest(Request $request)
     {
@@ -33,7 +130,44 @@ class BudgetController extends Controller
                 'cashReceivedBy' => 'nullable|string',
             ]);
 
-            $userId = $request->session()->get('user_id');
+            $role = $request->session()->get('role');
+            $sessionUserId = (int) $request->session()->get('user_id');
+            $userId = $sessionUserId;
+
+            if ($role === 'head') {
+                $head = DB::table('heads')
+                    ->where('id', $sessionUserId)
+                    ->select('id', 'first_name', 'last_name', 'email', 'contact', 'password', 'profile_image')
+                    ->first();
+
+                if (!$head) {
+                    return redirect()->back()->with('error', 'Head record not found.')->withInput();
+                }
+
+                $mappedEmployee = DB::table('employees')->where('email', $head->email)->first();
+
+                if (!$mappedEmployee) {
+                    $mappedEmployeeId = DB::table('employees')->insertGetId([
+                        'first_name' => $head->first_name,
+                        'last_name' => $head->last_name,
+                        'dob' => now()->toDateString(),
+                        'contact' => trim((string) ($head->contact ?? 'N/A')),
+                        'email' => $head->email,
+                        'password' => !empty($head->password) ? $head->password : bcrypt(\Illuminate\Support\Str::random(32)),
+                        'profile_image' => $head->profile_image,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+
+                    $mappedEmployee = DB::table('employees')->where('id', $mappedEmployeeId)->first();
+                }
+
+                if (!$mappedEmployee) {
+                    return redirect()->back()->with('error', 'Unable to prepare submitter profile.')->withInput();
+                }
+
+                $userId = (int) $mappedEmployee->id;
+            }
 
             // Temporary PCV No. placeholder (real PCV No. assigned on approval)
             $pcvNo = 'PENDING-' . date('Y') . '-' . str_pad(DB::table('budget_requests')->count() + 1, 5, '0', STR_PAD_LEFT);
@@ -92,6 +226,20 @@ class BudgetController extends Controller
                 ]);
             }
 
+            if (in_array($role, ['employee', 'head'], true) && $sessionUserId > 0) {
+                DB::table('notifications')->insert([
+                    'recipient_role' => $role,
+                    'recipient_id' => $sessionUserId,
+                    'type' => 'budget_request_submitted',
+                    'title' => 'Budget Request Submitted',
+                    'message' => 'Your PCV request has been submitted and is pending approval.',
+                    'related_request_id' => $request_id,
+                    'is_read' => false,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
             return redirect()->back()->with('success', 'PCV submitted successfully! A request code will be assigned once approved by the Budget Head.');
         } catch (\Exception $e) {
             return redirect()->back()
@@ -104,6 +252,15 @@ class BudgetController extends Controller
     public function approveRequest(Request $request)
     {
         try {
+            $role = $request->session()->get('role');
+            if (!in_array($role, ['admin', 'head'], true)) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Unauthorized'], 403);
+                }
+
+                return redirect()->back()->with('error', 'Unauthorized.');
+            }
+
             $validated = $request->validate([
                 'request_id' => 'required|integer|exists:budget_requests,id',
                 'approved_by_name' => 'required|string',
@@ -127,7 +284,7 @@ class BudgetController extends Controller
             while ($retryCount < $maxRetries) {
                 try {
                     // Use atomic transaction to prevent race conditions and duplicate PCV numbers
-                    $result = DB::transaction(function () use ($validated, $userId, $budgetHeadName) {
+                    $result = DB::transaction(function () use ($validated, $userId, $budgetHeadName, $role) {
                         // 1. Lock the specific record being updated to prevent concurrent modifications
                         $budgetRequest = DB::table('budget_requests')
                             ->where('id', $validated['request_id'])
@@ -136,6 +293,10 @@ class BudgetController extends Controller
 
                         if (!$budgetRequest) {
                             throw new \Exception('Budget request not found');
+                        }
+
+                        if ($role === 'head' && $this->isHeadReviewingOwnBudgetSubmission((int) $userId, (int) ($budgetRequest->user_id ?? 0))) {
+                            throw new \Exception('You cannot approve your own submitted request.');
                         }
 
                         // Enforce valid transition: pending -> approved only
@@ -198,18 +359,14 @@ class BudgetController extends Controller
                                 'updated_at' => now(),
                             ]);
 
-                        // 5. Create notification for the requester
-                        DB::table('notifications')->insert([
-                            'recipient_role' => 'employee',
-                            'recipient_id' => $budgetRequest->user_id,
-                            'type' => 'budget_request_approved',
-                            'title' => 'PCV Approved',
-                            'message' => 'Your PCV (Petty Cash Voucher) has been approved! You may now fill out Section II. PCV No: ' . $pcvNo,
-                            'related_request_id' => $validated['request_id'],
-                            'is_read' => false,
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ]);
+                        // 5. Notify requester (employee + mirrored head account, if any)
+                        $this->notifyBudgetSubmitter(
+                            (int) $validated['request_id'],
+                            (int) $budgetRequest->user_id,
+                            'budget_request_approved',
+                            'PCV Approved',
+                            'Your PCV (Petty Cash Voucher) has been approved! You may now fill out Section II. PCV No: ' . $pcvNo
+                        );
 
                         return [
                             'success' => true,
@@ -252,6 +409,15 @@ class BudgetController extends Controller
     public function rejectRequest(Request $request)
     {
         try {
+            $role = $request->session()->get('role');
+            if (!in_array($role, ['admin', 'head'], true)) {
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'error' => 'Unauthorized'], 403);
+                }
+
+                return redirect()->back()->with('error', 'Unauthorized.');
+            }
+
             $validated = $request->validate([
                 'request_id' => 'required|integer|exists:budget_requests,id',
                 'reason' => 'required|string',
@@ -265,6 +431,10 @@ class BudgetController extends Controller
 
             if (! $budgetRequest) {
                 throw new \Exception('Budget request not found');
+            }
+
+            if ($role === 'head' && $this->isHeadReviewingOwnBudgetSubmission((int) $userId, (int) ($budgetRequest->user_id ?? 0))) {
+                throw new \Exception('You cannot decline your own submitted request.');
             }
 
             if ($budgetRequest->status === 'liquidated') {
@@ -290,18 +460,14 @@ class BudgetController extends Controller
                 ->where('id', $validated['request_id'])
                 ->first();
 
-            // Notify the requester (employee)
-            DB::table('notifications')->insert([
-                'recipient_role' => 'employee',
-                'recipient_id' => $budgetRequest->user_id,
-                'type' => 'budget_request_rejected',
-                'title' => 'PCV Rejected',
-                'message' => 'Your PCV (Petty Cash Voucher) request has been rejected. You may still fill out Section II. Reason: ' . $validated['reason'],
-                'related_request_id' => $validated['request_id'],
-                'is_read' => false,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            // Notify requester (employee + mirrored head account, if any)
+            $this->notifyBudgetSubmitter(
+                (int) $validated['request_id'],
+                (int) $budgetRequest->user_id,
+                'budget_request_rejected',
+                'PCV Rejected',
+                'Your PCV (Petty Cash Voucher) request has been rejected. You may still fill out Section II. Reason: ' . $validated['reason']
+            );
 
             if ($request->expectsJson()) {
                 return response()->json(['success' => true]);
@@ -329,13 +495,17 @@ class BudgetController extends Controller
                 'payeeDate' => 'nullable|date',
             ]);
 
-            $userId = $request->session()->get('user_id');
+            $resolvedEmployeeId = $this->resolveSessionEmployeeId($request);
+
+            if (!$resolvedEmployeeId) {
+                return redirect()->back()->with('error', 'Unauthorized to update this request.');
+            }
 
             $budgetRequest = DB::table('budget_requests')
                 ->where('id', $validated['request_id'])
                 ->first();
 
-            if (! $budgetRequest || (int) $budgetRequest->user_id !== (int) $userId) {
+            if (! $budgetRequest || (int) $budgetRequest->user_id !== (int) $resolvedEmployeeId) {
                 return redirect()->back()->with('error', 'Unauthorized to update this request.');
             }
 

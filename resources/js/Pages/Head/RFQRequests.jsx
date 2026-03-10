@@ -68,12 +68,29 @@ export default function RFQRequests({ head, pendingRequests = [], approvedReques
             date: formData.date || '',
             address: formData.address || '',
             items: formData.items || [],
+            requested_by: formData.requested_by || {},
             canvassedBy: formData.canvassedBy || {},
             communicatedBy: formData.communicatedBy || {},
             approver: formData.approver || {},
             requirements: formData.requirements || {},
             paymentTerms: formData.paymentTerms || '',
         };
+    };
+
+    const getRequesterName = (request, formData) => {
+        const explicitName = String(request?.requested_by_name || '').trim();
+        if (explicitName) return explicitName;
+
+        const directRequestedBy = parseJson(request?.requested_by, {});
+        const requestedBy = formData?.requested_by && Object.keys(formData.requested_by).length > 0
+            ? formData.requested_by
+            : directRequestedBy;
+
+        const printedName = String(requestedBy?.printedName || '').trim();
+        if (printedName) return printedName;
+
+        const fallback = `${request?.first_name || ''} ${request?.last_name || ''}`.trim();
+        return fallback || 'N/A';
     };
 
     const handleApprove = async (requestId) => {
@@ -206,7 +223,7 @@ export default function RFQRequests({ head, pendingRequests = [], approvedReques
                                 const formData = getFormData(row);
                                 return (
                                     <div key={row.id} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300 text-sm">
-                                        <div className="text-gray-700 font-medium">{row.first_name} {row.last_name}</div>
+                                        <div className="text-gray-700 font-medium">{getRequesterName(row, formData)}</div>
                                         <div className="text-gray-700">{formData.date || ''}</div>
                                         <div className="text-gray-700">{formData.businessName}</div>
                                         <div className="text-gray-700 font-semibold">{row.pr_number || 'N/A'}</div>
@@ -241,7 +258,7 @@ export default function RFQRequests({ head, pendingRequests = [], approvedReques
                             </div>
 
                             <div className="grid grid-cols-2 gap-4 text-sm mb-6">
-                                <div><span className="font-bold">Employee:</span> {selectedRequest.first_name} {selectedRequest.last_name}</div>
+                                <div><span className="font-bold">Employee:</span> {getRequesterName(selectedRequest, formData)}</div>
                                 <div><span className="font-bold">Date:</span> {formData.date || ''}</div>
                                 <div><span className="font-bold">Business Name:</span> {formData.businessName}</div>
                                 <div><span className="font-bold">PR No.:</span> {selectedRequest.pr_number}</div>

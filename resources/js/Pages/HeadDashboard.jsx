@@ -17,7 +17,7 @@ const getCategoryDisplayName = (category) => {
     return category;
 };
 
-export default function HeadDashboard({ head, categories = [], status, unreadNotifications = 0, pendingCounts = {}, pendingQueue = {}, approvedQueue = {}, rejectedQueue = {} }) {
+export default function HeadDashboard({ head, categories = [], status, unreadNotifications = 0, pendingCounts = {}, pendingQueue = {}, approvedQueue = {}, rejectedQueue = {}, liquidatedQueue = {} }) {
     const [sideMenuOpen, setSideMenuOpen] = useState(false);
     const [showRequestToggle, setShowRequestToggle] = useState(false);
     const [selectedRequestType, setSelectedRequestType] = useState('pending');
@@ -28,10 +28,32 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
     const getHeadViewRoute = (category) => {
         const categoryKey = category.toLowerCase();
 
-        if (categoryKey === 'procurement') return '/head/procurement/requests';
+        if (categoryKey === 'procurement') return '/head/requests';
         if (categoryKey === 'budgeting') return '/head/budget/liquidations';
 
         return '/head/requests';
+    };
+
+    const getStatusTab = (status) => {
+        const normalized = String(status || '').toLowerCase();
+        if (normalized === 'approved' || normalized === 'completed') return 'approved';
+        if (normalized === 'rejected') return 'rejected';
+        if (normalized === 'liquidated') return 'liquidations';
+        return 'pending';
+    };
+
+    const openRequestRow = (req) => {
+        const source = String(req?.request_source || '').toLowerCase();
+        const id = req?.id;
+        const tab = getStatusTab(req?.status);
+        const basePath = '/head/requests';
+        const params = new URLSearchParams({
+            tab,
+            request_id: String(id ?? ''),
+            request_source: source || 'requests',
+        });
+
+        window.location.href = `${basePath}?${params.toString()}`;
     };
 
     // Check if head can access this department
@@ -58,10 +80,18 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
         pending: pendingQueue,
         approved: approvedQueue,
         rejected: rejectedQueue,
+        liquidations: liquidatedQueue,
     };
 
     const selectedQueue = statusQueueByType[selectedRequestType] || {};
-    const selectedRequests = accessibleCategories.flatMap((category) => selectedQueue[category] || []);
+    const scopedRequests = accessibleCategories.flatMap((category) => selectedQueue[category] || []);
+    const submittedByHeadRequests = Object.values(selectedQueue)
+        .flat()
+        .filter((req) => req?.submitted_by_head === true);
+    const selectedRequests = [...scopedRequests, ...submittedByHeadRequests].filter((req, index, arr) => {
+        const reqKey = `${req?.request_source || 'requests'}:${req?.id || '0'}`;
+        return index === arr.findIndex((row) => `${row?.request_source || 'requests'}:${row?.id || '0'}` === reqKey);
+    });
 
     const handleCategoryClick = (category) => {
         if (canAccessDepartment(category)) {
@@ -181,6 +211,7 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
                                         <option value="pending">Pending</option>
                                         <option value="approved">Approved</option>
                                         <option value="rejected">Rejected</option>
+                                        <option value="liquidations">Liquidations</option>
                                     </select>
                                 </div>
 
@@ -212,31 +243,51 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
                                         </div>
                                     )}
 
+                                    {selectedRequestType === 'liquidations' && (
+                                        <div className="bg-blue-500 px-5 py-3">
+                                            <div className="flex items-center gap-2">
+                                                <Check size={20} className="text-white font-bold" />
+                                                <h3 className="font-bold text-white text-lg">Liquidated Requests</h3>
+                                            </div>
+                                        </div>
+                                    )}
+
                                     <div className="p-4 space-y-2 h-[480px] overflow-y-auto">
                                         {selectedRequests.length > 0 ? (
                                             selectedRequests.map((req) => (
                                                     <div
                                                         key={`${req.department || 'department'}-${req.id}`}
-                                                        onClick={() => window.location.href = getHeadViewRoute(req.department || '')}
+                                                        onClick={() => openRequestRow(req)}
                                                         className={`p-3 bg-gray-50 rounded-lg border-l-4 hover:bg-gray-100 transition-colors cursor-pointer ${
                                                             selectedRequestType === 'approved'
                                                                 ? 'border-green-500'
                                                                 : selectedRequestType === 'rejected'
                                                                     ? 'border-red-500'
+                                                                    : selectedRequestType === 'liquidations'
+                                                                        ? 'border-blue-500'
                                                                     : 'border-yellow-500'
                                                         }`}
                                                     >
                                                         <div className="flex items-center justify-between mb-1">
                                                             <p className="text-sm font-semibold text-[#091538]">{req.title}</p>
-                                                            <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                                                                selectedRequestType === 'approved'
-                                                                    ? 'bg-green-100 text-green-700'
-                                                                    : selectedRequestType === 'rejected'
-                                                                        ? 'bg-red-100 text-red-700'
-                                                                        : 'bg-yellow-100 text-yellow-700'
-                                                            }`}>
-                                                                {req.form_type || getCategoryDisplayName(req.department)}
-                                                            </span>
+                                                            <div className="flex items-center gap-2">
+                                                                {req?.submitted_by_head === true && (
+                                                                    <span className="text-[10px] px-2 py-0.5 rounded-full font-black bg-[#091538] text-white uppercase tracking-wide">
+                                                                        My Submission
+                                                                    </span>
+                                                                )}
+                                                                <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+                                                                    selectedRequestType === 'approved'
+                                                                        ? 'bg-green-100 text-green-700'
+                                                                        : selectedRequestType === 'rejected'
+                                                                            ? 'bg-red-100 text-red-700'
+                                                                        : selectedRequestType === 'liquidations'
+                                                                            ? 'bg-blue-100 text-blue-700'
+                                                                            : 'bg-yellow-100 text-yellow-700'
+                                                                }`}>
+                                                                    {req.form_type || getCategoryDisplayName(req.department)}
+                                                                </span>
+                                                            </div>
                                                         </div>
                                                         <p className="text-xs text-gray-500 mt-0.5">
                                                             {getCategoryDisplayName(req.department)}

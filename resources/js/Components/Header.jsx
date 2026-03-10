@@ -1,10 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { router } from '@inertiajs/react';
+import DesignationDropdown from './DesignationDropdown';
 
 export default function Header({ user, role = 'head', accountLabel = 'Account', unreadNotifications = 0 }) {
     const firstName = user?.first_name ?? user?.firstname ?? '';
     const lastName = user?.last_name ?? user?.lastname ?? '';
     const email = user?.email ?? '';
+    const contact = user?.contact ?? '';
+    const designationId = user?.designation_id ?? '';
     const isAdmin = role === 'admin';
     const initialImageSrc = user?.profile_image 
         ? (user.profile_image.startsWith('http') || user.profile_image.startsWith('/') || user.profile_image.startsWith('data') 
@@ -27,6 +30,8 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
     const [form, setForm] = useState({
         first_name: firstName || user?.first_name || user?.firstname || '',
         last_name: lastName || user?.last_name || user?.lastname || '',
+        designation_id: designationId || user?.designation_id || '',
+        contact: contact || user?.contact || '',
         email: email || user?.email || '',
         profile_image: null,
     });
@@ -54,6 +59,12 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
         const fd = new FormData();
         fd.append('first_name', form.first_name);
         fd.append('last_name', form.last_name);
+        if (!isAdmin && form.designation_id !== '') {
+            fd.append('designation_id', String(form.designation_id));
+        }
+        if (!isAdmin) {
+            fd.append('contact', form.contact || '');
+        }
         fd.append('email', form.email);
         if (form.profile_image) fd.append('profile_image', form.profile_image);
 
@@ -290,10 +301,27 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
     }
 } else if (role === 'head') {
     const rawType = String(notification.type || '').toLowerCase();
+    if (rawType === 'budget_request_approved') {
+        router.visit(`/employee/budget/request/${notification.related_request_id}`);
+        return;
+    }
     const isLiquidationNotification = rawType.includes('liquidation');
     const isApprovedNotification = rawType.includes('approved');
     const isRejectedNotification = rawType.includes('rejected') || rawType.includes('declined');
+    const isProcurementNotification = rawType.includes('procurement') || rawType.includes('rfq');
+    const isBudgetNotification = rawType.includes('budget') || rawType.includes('pcv') || rawType.includes('liquidation');
+    const isAccountingNotification = rawType.includes('accounting') || rawType.includes('coaf') || rawType.includes('conpca') || rawType.includes('cnpca');
+    const isConpcaNotification = rawType.includes('conpca') || rawType.includes('cnpca');
     const notificationType = encodeURIComponent(notification.type || '');
+    const requestSource = isProcurementNotification
+        ? (rawType.includes('rfq') ? 'rfq' : 'procurement_requests')
+        : isBudgetNotification
+            ? 'budget_requests'
+            : isConpcaNotification
+                ? 'conpca_documents'
+            : isAccountingNotification
+                ? 'accounting_documents'
+                : 'requests';
     const targetTab = isLiquidationNotification
         ? 'liquidations'
         : isApprovedNotification
@@ -301,7 +329,8 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
             : isRejectedNotification
                 ? 'rejected'
                 : 'pending';
-    router.visit(`/head/requests?tab=${targetTab}&request_id=${notification.related_request_id}&notification_type=${notificationType}`);
+    const targetPath = '/head/requests';
+    router.visit(`${targetPath}?tab=${targetTab}&request_id=${notification.related_request_id}&request_source=${requestSource}&notification_type=${notificationType}`);
 }
             }
         } catch (error) {
@@ -533,17 +562,43 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                                     </div>
                                 </div>
 
+                                {!isAdmin && (
+                                    <div>
+                                        <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Designation</label>
+                                        <div className={editMode ? '' : 'pointer-events-none opacity-90'}>
+                                            <DesignationDropdown
+                                                value={form.designation_id}
+                                                onChange={(id) => setForm({ ...form, designation_id: id })}
+                                                placeholder="Select designation..."
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+
                                 <div>
                                     <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Email</label>
                                     <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
                                 </div>
+
+                                {!isAdmin && (
+                                    <div>
+                                        <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Contact Number</label>
+                                        <input
+                                            type="text"
+                                            value={form.contact}
+                                            onChange={(e) => setForm({ ...form, contact: e.target.value })}
+                                            disabled={!editMode}
+                                            className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium"
+                                        />
+                                    </div>
+                                )}
 
                                 <div className="flex gap-4 pt-4">
                                     {!editMode ? (
                                         <button type="button" onClick={() => setEditMode(true)} className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg">Edit Profile</button>
                                     ) : (
                                         <>
-                                            <button type="button" onClick={() => { setEditMode(false); setForm({ first_name: firstName || user?.first_name || user?.firstname || '', last_name: lastName || user?.last_name || user?.lastname || '', email: email || user?.email || '', profile_image: null }); setPreview(initialImageSrc); }} className="flex-1 bg-gray-400 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide">Cancel</button>
+                                            <button type="button" onClick={() => { setEditMode(false); setForm({ first_name: firstName || user?.first_name || user?.firstname || '', last_name: lastName || user?.last_name || user?.lastname || '', designation_id: designationId || user?.designation_id || '', contact: contact || user?.contact || '', email: email || user?.email || '', profile_image: null }); setPreview(initialImageSrc); }} className="flex-1 bg-gray-400 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide">Cancel</button>
                                             <button type="submit" className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg">Save Changes</button>
                                         </>
                                     )}

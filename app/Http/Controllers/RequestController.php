@@ -11,6 +11,68 @@ use App\Events\RequestUpdated;
 
 class RequestController extends Controller
 {
+    private function notifyRequestSubmitter(int $employeeId, string $type, string $title, string $message, int $relatedRequestId): void
+    {
+        if ($employeeId <= 0) {
+            return;
+        }
+
+        DB::table('notifications')->insert([
+            'recipient_role' => 'employee',
+            'recipient_id' => $employeeId,
+            'type' => $type,
+            'title' => $title,
+            'message' => $message,
+            'related_request_id' => $relatedRequestId,
+            'is_read' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $submitterEmail = DB::table('employees')
+            ->where('id', $employeeId)
+            ->value('email');
+
+        if (empty($submitterEmail)) {
+            return;
+        }
+
+        $linkedHeads = DB::table('heads')
+            ->where('email', $submitterEmail)
+            ->get(['id']);
+
+        foreach ($linkedHeads as $head) {
+            DB::table('notifications')->insert([
+                'recipient_role' => 'head',
+                'recipient_id' => $head->id,
+                'type' => $type,
+                'title' => $title,
+                'message' => $message,
+                'related_request_id' => $relatedRequestId,
+                'is_read' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
+    private function isHeadReviewingOwnRequest(int $headId, ?int $employeeId): bool
+    {
+        if ($headId <= 0 || !$employeeId) {
+            return false;
+        }
+
+        $head = DB::table('heads')->where('id', $headId)->select('email')->first();
+        if (!$head || empty($head->email)) {
+            return false;
+        }
+
+        return DB::table('employees')
+            ->where('id', $employeeId)
+            ->where('email', $head->email)
+            ->exists();
+    }
+
     /**
      * Approve a request
      */
@@ -29,6 +91,19 @@ class RequestController extends Controller
 
         if (!$req) {
             return response()->json(['error' => 'Request not found'], 404);
+        }
+
+        if ($role === 'head') {
+            $headId = (int) $request->session()->get('user_id');
+            $isAssignedHead = (int) ($req->assigned_to ?? 0) === $headId && ($req->assigned_role ?? null) === 'head';
+
+            if (!$isAssignedHead) {
+                return response()->json(['error' => 'Only the assigned head can approve this request.'], 403);
+            }
+
+            if ($this->isHeadReviewingOwnRequest($headId, (int) ($req->employee_id ?? 0))) {
+                return response()->json(['error' => 'You cannot approve your own submitted request.'], 403);
+            }
         }
 
         // Generate request code (sequence per year-month) when approving
@@ -73,23 +148,15 @@ class RequestController extends Controller
             ->where('id', $validated['request_id'])
             ->update($update);
 
-        // Notify employee about approval
+        // Notify submitter about approval (employee + linked head account if this was head-submitted)
         if ($req && $req->employee_id) {
-            $notificationId = DB::table('notifications')->insertGetId([
-                'recipient_role' => 'employee',
-                'recipient_id' => $req->employee_id,
-                'type' => 'request_approved',
-                'title' => 'Human Resources Request Approved',
-                'message' => 'Your human resources request (' . ($requestCode ?? 'Request #' . $req->id) . ') has been approved.',
-                'related_request_id' => $req->id,
-                'is_read' => false,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            // Broadcast notification event
-            $notification = DB::table('notifications')->where('id', $notificationId)->first();
-            // event(new NotificationSent($notification, 'employee', $req->employee_id));
+            $this->notifyRequestSubmitter(
+                (int) $req->employee_id,
+                'request_approved',
+                'Human Resources Request Approved',
+                'Your human resources request (' . ($requestCode ?? 'Request #' . $req->id) . ') has been approved.',
+                (int) $req->id
+            );
 
             // Broadcast request update event to heads
             $updatedRequest = DB::table('requests')->where('id', $validated['request_id'])->first();
@@ -146,6 +213,19 @@ class RequestController extends Controller
             return response()->json(['error' => 'Request not found'], 404);
         }
 
+        if ($role === 'head') {
+            $headId = (int) $request->session()->get('user_id');
+            $isAssignedHead = (int) ($req->assigned_to ?? 0) === $headId && ($req->assigned_role ?? null) === 'head';
+
+            if (!$isAssignedHead) {
+                return response()->json(['error' => 'Only the assigned head can decline this request.'], 403);
+            }
+
+            if ($this->isHeadReviewingOwnRequest($headId, (int) ($req->employee_id ?? 0))) {
+                return response()->json(['error' => 'You cannot decline your own submitted request.'], 403);
+            }
+        }
+
         // Update request status with rejection reason
         DB::table('requests')
             ->where('id', $validated['request_id'])
@@ -155,42 +235,19 @@ class RequestController extends Controller
                 'updated_at' => now()
             ]);
 
-        // Notify employee about rejection
+        // Notify submitter about rejection (employee + linked head account if this was head-submitted)
         if ($req && $req->employee_id) {
-            $notificationId = DB::table('notifications')->insertGetId([
-                'recipient_role' => 'employee',
-                'recipient_id' => $req->employee_id,
-                'type' => 'request_rejected',
-                'title' => 'Human Resources Request Declined',
-                'message' => 'Your human resources request has been declined. Reason: ' . substr($validated['reason'], 0, 100) . '...',
-                'related_request_id' => $req->id,
-                'is_read' => false,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            // Broadcast notification event
-            $notification = DB::table('notifications')->where('id', $notificationId)->first();
-            // event(new NotificationSent($notification, 'employee', $req->employee_id));
+            $this->notifyRequestSubmitter(
+                (int) $req->employee_id,
+                'request_rejected',
+                'Human Resources Request Declined',
+                'Your human resources request has been declined. Reason: ' . substr($validated['reason'], 0, 100) . '...',
+                (int) $req->id
+            );
 
             // Broadcast request update event to heads
             $updatedRequest = DB::table('requests')->where('id', $validated['request_id'])->first();
             event(new RequestUpdated($updatedRequest, 'rejected', 'head'));
-        }
-
-        // Notify employee about rejection
-        if ($req && $req->employee_id) {
-            DB::table('notifications')->insert([
-                'recipient_role' => 'employee',
-                'recipient_id' => $req->employee_id,
-                'type' => 'request_rejected',
-                'title' => 'Human Resources Request Declined',
-                'message' => 'Your human resources request has been declined.',
-                'related_request_id' => $req->id,
-                'is_read' => false,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
         }
 
         // Get user info based on role
@@ -260,7 +317,8 @@ class RequestController extends Controller
     public function submitRequest(Request $request)
     {
         try {
-            if ($request->session()->get('role') !== 'employee') {
+            $role = $request->session()->get('role');
+            if (!in_array($role, ['employee', 'head'], true)) {
                 return response()->json(['error' => 'Unauthorized'], 403);
             }
 
@@ -272,8 +330,64 @@ class RequestController extends Controller
                 'form_data' => 'nullable|array',
             ]);
 
-            $employeeId = $request->session()->get('user_id');
-            $employee = DB::table('employees')->where('id', $employeeId)->first();
+            $sessionUserId = (int) $request->session()->get('user_id');
+            $employee = null;
+            $submitterName = 'Unknown';
+            $submitterEmail = null;
+            $submitterRole = $role;
+            $submitterId = $sessionUserId;
+
+            if ($role === 'employee') {
+                $employee = DB::table('employees')->where('id', $sessionUserId)->first();
+
+                if (!$employee) {
+                    return response()->json(['success' => false, 'error' => 'Employee record not found.'], 404);
+                }
+
+                $submitterName = trim("{$employee->first_name} {$employee->last_name}");
+                $submitterEmail = $employee->email ?? null;
+            } else {
+                $head = DB::table('heads')->where('id', $sessionUserId)->first();
+
+                if (!$head) {
+                    return response()->json(['success' => false, 'error' => 'Head record not found.'], 404);
+                }
+
+                // requests.employee_id is constrained to employees, so resolve the linked employee by email.
+                $employee = DB::table('employees')->where('email', $head->email)->first();
+
+                if (!$employee) {
+                    // Create a minimal employee mirror record for head accounts so FK-constrained
+                    // request tables can still store submissions from heads.
+                    $employeeId = DB::table('employees')->insertGetId([
+                        'first_name' => $head->first_name,
+                        'middle_name' => $head->middle_name ?? null,
+                        'last_name' => $head->last_name,
+                        'dob' => !empty($head->dob) ? $head->dob : now()->toDateString(),
+                        'contact' => trim((string) ($head->contact ?? 'N/A')),
+                        'email' => $head->email,
+                        'password' => !empty($head->password) ? $head->password : bcrypt(\Illuminate\Support\Str::random(32)),
+                        'place_of_birth' => $head->place_of_birth ?? null,
+                        'profile_image' => $head->profile_image ?? null,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+
+                    $employee = DB::table('employees')->where('id', $employeeId)->first();
+
+                    if (!$employee) {
+                        return response()->json([
+                            'success' => false,
+                            'error' => 'Unable to create a submission profile for this head account.',
+                        ], 500);
+                    }
+                }
+
+                $submitterName = trim("{$head->first_name} {$head->last_name}");
+                $submitterEmail = $head->email ?? null;
+            }
+
+            $employeeId = (int) $employee->id;
 
             // ...existing code...
             $assignedToId = null;
@@ -307,7 +421,11 @@ class RequestController extends Controller
             }
 
             // Prepare employee name for logging/notifications
-            $employeeName = $employee ? "{$employee->first_name} {$employee->last_name}" : 'Unknown';
+            $employeeName = $submitterName;
+            $requestLabel = trim((string) ($validated['form_type'] ?? $validated['title'] ?? 'Request'));
+            if ($requestLabel === '') {
+                $requestLabel = 'Request';
+            }
 
             // Create the request
             $requestId = DB::table('requests')->insertGetId([
@@ -346,11 +464,11 @@ class RequestController extends Controller
 
             // Create notification for the submitting employee
             $employeeNotificationId = DB::table('notifications')->insertGetId([
-                'recipient_role' => 'employee',
-                'recipient_id' => $employeeId,
+                'recipient_role' => $submitterRole,
+                'recipient_id' => $submitterId,
                 'type' => 'request_submitted',
-                'title' => 'Human Resources Request Submitted',
-                'message' => 'Your human resources request has been submitted and is pending approval.',
+                'title' => $requestLabel . ' Submitted',
+                'message' => 'Your ' . strtolower($requestLabel) . ' has been submitted and is pending approval.',
                 'related_request_id' => $requestId,
                 'is_read' => false,
                 'created_at' => now(),
@@ -358,10 +476,10 @@ class RequestController extends Controller
             ]);
             // Broadcast notification event to employee
             $employeeNotification = DB::table('notifications')->where('id', $employeeNotificationId)->first();
-            event(new NotificationSent($employeeNotification, 'employee', $employeeId));
+            event(new NotificationSent($employeeNotification, $submitterRole, $submitterId));
 
             // Log the action
-            AuditLogger::log('employee', $employeeName, 'Submit Request', $employee->email, "Submitted request #{$requestId} - HR Document Request");
+            AuditLogger::log($submitterRole, $employeeName, 'Submit Request', $submitterEmail, "Submitted request #{$requestId} - HR Document Request");
 
             if (!$assignedToId) {
                 AuditLogger::log('system', 'System', 'Request Assignment Failed', 'system@local', "Request #{$requestId} has no assigned head for department: " . ($department ?? 'N/A'));

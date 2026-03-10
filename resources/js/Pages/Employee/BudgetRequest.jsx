@@ -251,7 +251,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
                 });
                 setIsApproved(false);
                 setTimeout(() => {
-                    window.location.href = '/employee_dashboard';
+                    window.location.href = isHead ? '/head_dashboard' : '/employee_dashboard';
                 }, 2000);
             },
             onError: (errors) => {
@@ -304,8 +304,10 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
             payeeDate: formData.payeeDate,
         }, {
             onSuccess: () => {
-                setSuccessMessage('Liquidation details submitted successfully.');
-                setTimeout(() => setSuccessMessage(''), 3000);
+                setSuccessMessage('Liquidation submitted successfully. Redirecting to dashboard...');
+                setTimeout(() => {
+                    window.location.href = isHead ? '/head_dashboard' : '/employee_dashboard';
+                }, 2000);
             },
             onError: (errors) => {
                 console.log('Liquidation submit error:', errors);

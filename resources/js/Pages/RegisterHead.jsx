@@ -12,6 +12,7 @@ export default function RegisterHead() {
         last_name: '',
         department: '',
         designation_id: '',
+        contact: '',
         email: '',
         password: '',
         password_confirmation: '',
@@ -101,6 +102,17 @@ export default function RegisterHead() {
                             />
                             {errors.designation_id && <p className="text-red-500 text-sm mt-1">{errors.designation_id}</p>}
                         </div>
+
+                        <input
+                            type="text"
+                            name="contact"
+                            placeholder="Contact Number"
+                            value={data.contact}
+                            required
+                            className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none"
+                            onChange={e => setData('contact', e.target.value)}
+                        />
+                        {errors.contact && <p className="text-red-500 text-sm mt-1">{errors.contact}</p>}
 
                         <input 
                             type="email" 

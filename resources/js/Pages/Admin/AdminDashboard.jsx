@@ -29,6 +29,7 @@ export default function AdminDashboard() {
         last_name: '',
         department: '',
         designation_id: '',
+        contact: '',
         email: '',
         password: '',
         password_confirmation: '',
@@ -53,6 +54,7 @@ export default function AdminDashboard() {
                     last_name: '',
                     department: '',
                     designation_id: '',
+                    contact: '',
                     email: '',
                     password: '',
                     password_confirmation: '',
@@ -855,6 +857,16 @@ export default function AdminDashboard() {
                                     />
                                     {errors.designation_id && <p className="text-red-500 text-sm">{errors.designation_id}</p>}
                                 </div>
+
+                                <input
+                                    type="text"
+                                    placeholder="Contact Number"
+                                    value={data.contact}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]"
+                                    onChange={e => setData('contact', e.target.value)}
+                                />
+                                {errors.contact && <p className="text-red-500 text-sm">{errors.contact}</p>}
 
                                 <input 
                                     type="email" 

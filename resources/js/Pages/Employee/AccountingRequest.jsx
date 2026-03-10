@@ -23,10 +23,12 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
 
     useEffect(() => {
         if (employee) {
+            const designation = employee.designation || employee.designation_name || employee.position || '';
+
             setFormData(prev => ({
                 ...prev,
                 cnpcaEmployeeName: `${employee.first_name} ${employee.last_name}`, // auto-fill name
-                cnpcaEmployeePosition: employee.designation || '', // auto-fill position
+                cnpcaEmployeePosition: designation, // auto-fill designation
             }));
         }
     }, [employee]);
@@ -75,31 +77,40 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                 issuedPlace: formData.cnpcaIssuedPlace,
             };
 
-        router.post('/accounting/submit', submitData, {
-            onSuccess: () => {
-                const message = activeForm === 'coaf'
+        const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        fetch('/accounting/submit', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': token,
+                'Accept': 'application/json',
+            },
+            body: JSON.stringify(submitData),
+        })
+            .then(async (res) => {
+                const data = await res.json().catch(() => ({}));
+
+                if (!res.ok || data.success === false) {
+                    const errMsg = data.error || 'Failed to submit the form. Please check the fields and try again.';
+                    throw new Error(errMsg);
+                }
+
+                const message = data.message || (activeForm === 'coaf'
                     ? 'Certificate of Availability of Funds submitted successfully!'
-                    : 'Certification of No Pending Cash Advance submitted successfully!';
+                    : 'Certification of No Pending Cash Advance submitted successfully!');
+
                 setSuccessMessage(message);
                 setErrorMessage('');
                 setTimeout(() => {
                     router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard');
                 }, 2000);
-            },
-            onError: (errors) => {
-                const firstError = errors ? Object.values(errors)[0] : null;
-                if (Array.isArray(firstError) && firstError.length > 0) {
-                    setErrorMessage(firstError[0]);
-                } else if (typeof firstError === 'string') {
-                    setErrorMessage(firstError);
-                } else {
-                    setErrorMessage('Failed to submit the form. Please check the fields and try again.');
-                }
-
+            })
+            .catch((error) => {
                 setSuccessMessage('');
+                setErrorMessage(error.message || 'Failed to submit the form. Please check the fields and try again.');
                 setTimeout(() => setErrorMessage(''), 3000);
-            }
-        });
+            });
     };
 
     return (
@@ -242,7 +253,7 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
                                         </div>
                                         <div>
                                             <label className="block text-sm font-bold text-slate-700 mb-1">
-                                                Employee Position <span className="text-red-500">*</span>
+                                                Designation <span className="text-red-500">*</span>
                                             </label>
                                             <input
                                                 type="text"

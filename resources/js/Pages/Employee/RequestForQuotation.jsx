@@ -17,7 +17,7 @@ const UNIT_OPTIONS = [
     'hour', 'day', 'month', 'year'
 ];
 
-export default function RequestForQuotation({ employee, procurementRequest, unreadNotifications = 0 }) {
+export default function RequestForQuotation({ employee, procurementRequest, unreadNotifications = 0, role = 'employee' }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [hasSubmitted, setHasSubmitted] = useState(false);
     const [notice, setNotice] = useState(null);
@@ -303,7 +303,7 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                 setHasSubmitted(true);
                 setIsSubmitting(false);
                 showNotice('success', 'RFQ submitted successfully. Redirecting to dashboard...');
-                setTimeout(() => router.visit('/employee_dashboard'), 800);
+                setTimeout(() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard'), 800);
             } else {
                 showNotice('error', result.error || 'An error occurred while submitting the RFQ. Please try again.');
                 setIsSubmitting(false);
@@ -323,14 +323,14 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
 
             <Header
                 user={employee}
-                role="employee"
-                accountLabel="Employee Account"
+                role={role}
+                accountLabel={role === 'head' ? 'Head Account' : 'Employee Account'}
                 unreadNotifications={unreadNotifications}
             />
 
             <main className="w-full px-8 py-10">
                 <div className="bg-white rounded-3xl shadow-2xl p-8">
-                    <button onClick={() => router.visit('/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
+                    <button onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
                         <ArrowLeft className="w-4 h-4" />
                         <span>Back to Dashboard</span>
                     </button>
