@@ -276,7 +276,7 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                                         <div style={{ marginBottom: '50px' }}></div>
                                         <div style={{ borderBottom: '1px solid #000', marginBottom: '30px', minHeight: '20px' }}></div>
                                         <div style={{ textAlign: 'center', fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '20px', fontSize: '8px' }}>
-                                            {formData.requested_by?.printedName || employee.first_name + ' ' + employee.last_name}
+                                            {formData.requested_by?.printedName || [employee.first_name, employee.middle_name, employee.last_name, employee.suffix].filter(Boolean).join(' ')}
                                         </div>
                                         <div style={{ textAlign: 'center', fontSize: '8px' }}>
                                             {formData.requested_by?.designation || 'Employee'}
@@ -412,7 +412,7 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                                             <div style={{ fontWeight: 'bold', marginBottom: '5px' }}>Signature over Printed Name</div>
                                             <div style={{ borderBottom: '1px solid #000', height: '20px', marginBottom: '3px' }}></div>
                                             <div style={{ fontSize: '9px', textAlign: 'center' }}>
-                                                {formData.signatureName || `${employee.first_name} ${employee.last_name}`}
+                                                {formData.signatureName || [employee.first_name, employee.middle_name, employee.last_name, employee.suffix].filter(Boolean).join(' ')}
                                             </div>
                                         </div>
                                     </div>
@@ -453,25 +453,20 @@ export default function ViewApprovedDocument({ employee, unreadNotifications = 0
                                     <div style={{ marginBottom: '12px' }}>
                                         <div style={{ display: 'flex', gap: '10px', marginBottom: '3px' }}>
                                             <span style={{ fontWeight: 'bold', minWidth: '50px' }}>NAME:</span>
-                                            <div style={{ flex: 1, display: 'flex', gap: '30px' }}>
-                                                <div style={{ flex: 1 }}>
-                                                    <div style={{ borderBottom: '1px solid #000', paddingBottom: '2px', minHeight: '18px', fontSize: '9px' }}>
-                                                        {formData.firstName || '___________'}
+                                            <div style={{ flex: 1, display: 'flex', gap: '20px' }}>
+                                                {[
+                                                    { value: formData.firstName || '___________', label: 'FIRST NAME', flex: 1 },
+                                                    ...(formData.middleName ? [{ value: formData.middleName, label: 'MIDDLENAME', flex: 1 }] : []),
+                                                    { value: formData.familyName || '___________', label: 'FAMILY NAME', flex: 1 },
+                                                    ...(formData.suffix ? [{ value: formData.suffix, label: 'SUFFIX', flex: 0.7 }] : []),
+                                                ].map((field) => (
+                                                    <div key={field.label} style={{ flex: field.flex }}>
+                                                        <div style={{ borderBottom: '1px solid #000', paddingBottom: '2px', minHeight: '18px', fontSize: '9px' }}>
+                                                            {field.value}
+                                                        </div>
+                                                        <div style={{ fontSize: '8px', textAlign: 'center', marginTop: '2px' }}>({field.label})</div>
                                                     </div>
-                                                    <div style={{ fontSize: '8px', textAlign: 'center', marginTop: '2px' }}>(FIRST NAME)</div>
-                                                </div>
-                                                <div style={{ flex: 1 }}>
-                                                    <div style={{ borderBottom: '1px solid #000', paddingBottom: '2px', minHeight: '18px', fontSize: '9px' }}>
-                                                        {formData.middleName || '___________'}
-                                                    </div>
-                                                    <div style={{ fontSize: '8px', textAlign: 'center', marginTop: '2px' }}>(MIDDLENAME)</div>
-                                                </div>
-                                                <div style={{ flex: 1 }}>
-                                                    <div style={{ borderBottom: '1px solid #000', paddingBottom: '2px', minHeight: '18px', fontSize: '9px' }}>
-                                                        {formData.familyName || '___________'}
-                                                    </div>
-                                                    <div style={{ fontSize: '8px', textAlign: 'center', marginTop: '2px' }}>(FAMILY NAME)</div>
-                                                </div>
+                                                ))}
                                             </div>
                                         </div>
                                     </div>

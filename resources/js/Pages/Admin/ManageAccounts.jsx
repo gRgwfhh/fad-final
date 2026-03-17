@@ -16,6 +16,7 @@ export default function ManageAccounts() {
         first_name: '',
         middle_name: '',
         last_name: '',
+        suffix: '',
         email: '',
         contact: '',
         designation_id: '',
@@ -54,6 +55,7 @@ export default function ManageAccounts() {
             first_name: account.first_name || '',
             middle_name: account.middle_name || '',
             last_name: account.last_name || '',
+            suffix: account.suffix || '',
             email: account.email || '',
             contact: account.contact || '',
             designation_id: account.designation_id ?? '',
@@ -86,6 +88,7 @@ export default function ManageAccounts() {
                 first_name: form.first_name,
                 middle_name: form.middle_name,
                 last_name: form.last_name,
+                suffix: form.suffix,
                 email: form.email,
                 contact: form.contact,
                 designation_id: form.designation_id === '' ? null : Number(form.designation_id),
@@ -242,7 +245,7 @@ export default function ManageAccounts() {
                                                         ? account.profile_image
                                                         : `/${account.profile_image}`
                                                 }
-                                                alt={`${account.first_name} ${account.last_name}`}
+                                                alt={`${account.first_name} ${account.last_name}${account.suffix ? ` ${account.suffix}` : ''}`}
                                                 className="w-full h-full object-cover"
                                             />
                                         ) : (
@@ -257,7 +260,7 @@ export default function ManageAccounts() {
                                     {/* Account Info */}
                                     <div className="p-6 text-center">
                                         <h3 className="text-[#091538] font-black uppercase text-sm tracking-widest">
-                                            {account.first_name} {account.last_name}
+                                            {account.first_name} {account.last_name}{account.suffix ? ` ${account.suffix}` : ''}
                                         </h3>
                                         <div className="mt-3 text-left bg-gray-50 rounded-xl p-3 space-y-2">
                                             <div>
@@ -341,6 +344,17 @@ export default function ManageAccounts() {
                                         onChange={(e) => setForm((prev) => ({ ...prev, last_name: e.target.value }))}
                                     />
                                     {errors.last_name && <p className="text-red-500 text-xs mt-1">{errors.last_name}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Suffix</label>
+                                    <input
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        value={form.suffix}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, suffix: e.target.value }))}
+                                        placeholder="Jr., Sr., III"
+                                    />
+                                    {errors.suffix && <p className="text-red-500 text-xs mt-1">{errors.suffix}</p>}
                                 </div>
 
                                 <div>

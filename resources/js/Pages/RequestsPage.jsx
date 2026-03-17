@@ -394,7 +394,9 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
             return printedName;
         }
 
-        const composedName = `${request?.first_name || ''} ${request?.last_name || ''}`.trim();
+        const composedName = [request?.first_name || '', request?.middle_name || '', request?.last_name || '', request?.suffix || '']
+            .filter(Boolean)
+            .join(' ');
         return composedName || 'Unknown';
     };
 
@@ -410,6 +412,20 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
             window.addEventListener('keydown', handleEscapeKey);
             return () => window.removeEventListener('keydown', handleEscapeKey);
         }
+    }, [modalOpen]);
+
+    // Prevent background page scroll while request details modal is open.
+    useEffect(() => {
+        if (!modalOpen) {
+            return undefined;
+        }
+
+        const originalOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        return () => {
+            document.body.style.overflow = originalOverflow;
+        };
     }, [modalOpen]);
 
     // Auto-hide success message after 3 seconds
@@ -2632,18 +2648,17 @@ export default function RequestsPage({ head, pendingRequests = [], approvedReque
                                                             <div className="mb-2">
                                                                 <p className="mb-1">NAME:</p>
                                                                 <div className="flex gap-2">
-                                                                    <div className="flex-1 text-center">
-                                                                        <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{selectedFormData.firstName || ''}</p>
-                                                                        <p style={{ fontSize: '7px', marginTop: '2px' }}>(FIRST NAME)</p>
-                                                                    </div>
-                                                                    <div className="flex-1 text-center">
-                                                                        <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{selectedFormData.middleName || ''}</p>
-                                                                        <p style={{ fontSize: '7px', marginTop: '2px' }}>(MIDDLE NAME)</p>
-                                                                    </div>
-                                                                    <div className="flex-1 text-center">
-                                                                        <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{selectedFormData.familyName || ''}</p>
-                                                                        <p style={{ fontSize: '7px', marginTop: '2px' }}>(FAMILY NAME)</p>
-                                                                    </div>
+                                                                    {[
+                                                                        { value: selectedFormData.firstName || '', label: 'FIRST NAME', flexClass: 'flex-1' },
+                                                                        ...(selectedFormData.middleName ? [{ value: selectedFormData.middleName, label: 'MIDDLE NAME', flexClass: 'flex-1' }] : []),
+                                                                        { value: selectedFormData.familyName || '', label: 'FAMILY NAME', flexClass: 'flex-1' },
+                                                                        ...(selectedFormData.suffix ? [{ value: selectedFormData.suffix, label: 'SUFFIX', flexClass: 'flex-[0.7]' }] : []),
+                                                                    ].map((field) => (
+                                                                        <div key={field.label} className={`${field.flexClass} text-center`}>
+                                                                            <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{field.value}</p>
+                                                                            <p style={{ fontSize: '7px', marginTop: '2px' }}>({field.label})</p>
+                                                                        </div>
+                                                                    ))}
                                                                 </div>
                                                             </div>
 

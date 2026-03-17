@@ -52,6 +52,20 @@ export default function RFQRequests({ head, pendingRequests = [], approvedReques
         return () => document.removeEventListener('keydown', handleEscKey);
     }, [modalOpen, showRejectModal]);
 
+    // Prevent background page scroll while modals are open.
+    useEffect(() => {
+        if (!modalOpen && !showRejectModal) {
+            return undefined;
+        }
+
+        const originalOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        return () => {
+            document.body.style.overflow = originalOverflow;
+        };
+    }, [modalOpen, showRejectModal]);
+
     const parseJson = (value, fallback) => {
         if (!value) return fallback;
         try {
@@ -89,7 +103,9 @@ export default function RFQRequests({ head, pendingRequests = [], approvedReques
         const printedName = String(requestedBy?.printedName || '').trim();
         if (printedName) return printedName;
 
-        const fallback = `${request?.first_name || ''} ${request?.last_name || ''}`.trim();
+        const fallback = [request?.first_name || '', request?.middle_name || '', request?.last_name || '', request?.suffix || '']
+            .filter(Boolean)
+            .join(' ');
         return fallback || 'N/A';
     };
 
@@ -250,12 +266,20 @@ export default function RFQRequests({ head, pendingRequests = [], approvedReques
                 const formData = getFormData(selectedRequest);
                 const totalAmount = formData.items.reduce((sum, item) => sum + (parseFloat(item.totalCost) || 0), 0);
                 return (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60 p-4">
-                        <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[90vh] overflow-y-auto p-6">
-                            <div className="flex justify-between items-center mb-4">
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60 p-4" onClick={closeModal}>
+                        <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[90vh] overflow-hidden" onClick={(e) => e.stopPropagation()}>
+                            <div className="sticky top-0 z-10 flex justify-between items-center border-b border-gray-200 bg-white px-6 py-4">
                                 <h3 className="text-xl font-black text-[#091538]">RFQ Details</h3>
-                                <button onClick={closeModal} className="text-gray-500 hover:text-gray-700 text-2xl font-bold">×</button>
+                                <button
+                                    onClick={closeModal}
+                                    className="h-9 w-9 rounded-full text-gray-500 hover:bg-gray-100 hover:text-gray-700 text-2xl font-bold leading-none"
+                                    aria-label="Close request details"
+                                >
+                                    ×
+                                </button>
                             </div>
+
+                            <div className="max-h-[calc(90vh-74px)] overflow-y-auto p-6">
 
                             <div className="grid grid-cols-2 gap-4 text-sm mb-6">
                                 <div><span className="font-bold">Employee:</span> {getRequesterName(selectedRequest, formData)}</div>
@@ -423,6 +447,7 @@ export default function RFQRequests({ head, pendingRequests = [], approvedReques
                                     </button>
                                 </div>
                             )}
+                            </div>
                         </div>
                     </div>
                 );

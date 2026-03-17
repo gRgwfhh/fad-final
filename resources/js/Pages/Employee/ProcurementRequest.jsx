@@ -80,7 +80,7 @@ export default function ProcurementRequest({ employee, unreadNotifications = 0, 
 
     useEffect(() => {
         if (!employee) return;
-        const fullName = [employee.first_name, employee.middle_name, employee.last_name]
+        const fullName = [employee.first_name, employee.middle_name, employee.last_name, employee.suffix]
             .filter(Boolean)
             .join(' ');
         const designation = employee.designation || '';

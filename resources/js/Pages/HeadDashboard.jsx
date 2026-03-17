@@ -149,17 +149,17 @@ export default function HeadDashboard({ head, categories = [], status, unreadNot
 
                 <main className="w-full mt-20 px-8 pt-0 pb-2" style={{ fontFamily: "'Montserrat', sans-serif" }}>
                     {!showRequestToggle && (
-                        <div className="flex justify-end mb-8 -mt-12">
+                        <div className="flex justify-end mb-16 -mt-12">
                             <button
                                 onClick={() => setShowRequestToggle(true)}
                                 className="flex items-center justify-center gap-2 bg-white text-[#091538] px-10 py-2.5 rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105 font-bold text-base italic"
                             >
-                                <span>VIEW</span>
+                                <span>VIEW REQUEST STATUS</span>
                             </button>
                         </div>
                     )}
 
-                    <div className="flex gap-6 transition-all duration-500 -mt-12 w-full max-w-7xl mx-auto">
+                    <div className="flex gap-6 transition-all duration-500 -mt-8 w-full max-w-7xl mx-auto">
                         <div className={`transition-all duration-500 ${showRequestToggle ? 'flex-1' : 'flex-1'} ${sideMenuOpen ? 'translate-x-24' : ''}`}>
                             <div className="grid grid-cols-2 gap-x-24 gap-y-24 w-full">
                                 {filteredCategories.map((category, i) => {

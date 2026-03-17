@@ -60,7 +60,7 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
         address: '',
         items: [],
         canvassedBy: {
-            loggedInUser: `${employee.first_name} ${employee.last_name}`,
+            loggedInUser: [employee.first_name, employee.middle_name, employee.last_name, employee.suffix].filter(Boolean).join(' '),
             additionalNames: [],
         },
         communicatedBy: [
@@ -328,6 +328,18 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                 unreadNotifications={unreadNotifications}
             />
 
+            {notice && (
+                <div className={`fixed top-5 left-1/2 transform -translate-x-1/2 px-8 py-3 rounded-full font-black uppercase text-sm italic shadow-lg z-[1000] ${
+                    notice.type === 'success'
+                        ? 'bg-green-200 text-black'
+                        : notice.type === 'error'
+                        ? 'bg-red-200 text-black'
+                        : 'bg-blue-200 text-black'
+                }`}>
+                    {notice.message}
+                </div>
+            )}
+
             <main className="w-full px-8 py-10">
                 <div className="bg-white rounded-3xl shadow-2xl p-8">
                     <button onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')} className="flex items-center gap-1 text-sm text-gray-500 hover:text-blue-600 mb-6 transition-colors">
@@ -338,20 +350,6 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                         <h2 className="text-3xl font-black italic text-gray-900 mb-1">REQUEST FOR QUOTATION</h2>
                         <p className="text-sm text-gray-600">Based on Approved PR: {procurementRequest.pr_number}</p>
                     </div>
-
-                    {notice && (
-                        <div
-                            className={`mb-6 rounded-lg px-4 py-3 text-sm font-semibold ${
-                                notice.type === 'success'
-                                    ? 'bg-green-100 text-green-900'
-                                    : notice.type === 'error'
-                                    ? 'bg-red-100 text-red-900'
-                                    : 'bg-blue-100 text-blue-900'
-                            }`}
-                        >
-                            {notice.message}
-                        </div>
-                    )}
 
                     <form onSubmit={handleSubmit} noValidate>
                         {/* Business Information */}
@@ -719,7 +717,7 @@ export default function RequestForQuotation({ employee, procurementRequest, unre
                         <div className="flex justify-end gap-3">
                             <button
                                 type="button"
-                                onClick={() => router.visit('/employee_dashboard')}
+                                onClick={() => router.visit(role === 'head' ? '/head_dashboard' : '/employee_dashboard')}
                                 className="px-6 py-2 text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-lg font-bold transition disabled:opacity-50 disabled:cursor-not-allowed"
                                 disabled={isSubmitting}
                             >

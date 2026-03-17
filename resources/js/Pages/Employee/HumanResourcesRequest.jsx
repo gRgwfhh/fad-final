@@ -40,11 +40,12 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
             othersSpecify: '',
         },
         office: '',
-        signatureName: `${employee?.first_name || ''} ${employee?.middle_name || ''} ${employee?.last_name || ''}`.trim(),
+        signatureName: [employee?.first_name || '', employee?.middle_name || '', employee?.last_name || '', employee?.suffix || ''].filter(Boolean).join(' '),
         contactNo: String(employee?.contact ?? ''),
         firstName: employee?.first_name || '',
         middleName: employee?.middle_name || '',
         familyName: employee?.last_name || '',
+        suffix: employee?.suffix || '',
         dateOfBirth: employee?.dob || '',
         placeOfBirth: employee?.place_of_birth || '',
         emailAddress: employee?.email || '',
@@ -79,6 +80,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
         `First Name: ${formData.firstName}`,
         `Middle Name: ${formData.middleName}`,
         `Family Name: ${formData.familyName}`,
+        `Suffix: ${formData.suffix}`,
         `Date of Birth: ${formData.dateOfBirth}`,
         `Place of Birth: ${formData.placeOfBirth}`,
         `Email Address: ${formData.emailAddress}`,
@@ -119,6 +121,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                 othersSpecify: addOthers,
             },
             office: findValue('Office'),
+            suffix: findValue('Suffix'),
         };
     };
 
@@ -137,6 +140,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                 ...imported.additionalInfo,
             },
             office: imported.office || prev.office,
+            suffix: imported.suffix || prev.suffix,
         }));
     };
 
@@ -160,6 +164,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                 'First Name': formData.firstName,
                 'Middle Name': formData.middleName,
                 'Family Name': formData.familyName,
+                'Suffix': formData.suffix,
                 'Date of Birth': formData.dateOfBirth,
                 'Place of Birth': formData.placeOfBirth,
                 'Email Address': formData.emailAddress,
@@ -223,6 +228,7 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                             othersSpecify: imported['Other Additional Info'] || prev.additionalInfo.othersSpecify,
                         },
                         office: imported['Office'] || prev.office,
+                        suffix: imported['Suffix'] || prev.suffix,
                     }));
                 }
                 alert('Excel file imported successfully!');
@@ -647,6 +653,13 @@ export default function HumanResourcesRequest({ employee, unreadNotifications = 
                                             readOnly
                                             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
                                             placeholder="Family Name"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={formData.suffix}
+                                            readOnly
+                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100"
+                                            placeholder="Suffix"
                                         />
                                         <input
                                             type="date"

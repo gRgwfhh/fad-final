@@ -560,10 +560,15 @@ class CustomAuthController extends Controller
         $employee = [
             'id' => $emp->id,
             'first_name' => $emp->first_name,
+            'middle_name' => $emp->middle_name ?? null,
             'last_name' => $emp->last_name,
+            'suffix' => $emp->suffix ?? null,
+            'dob' => $emp->dob ?? null,
+            'place_of_birth' => $emp->place_of_birth ?? null,
             'email' => $emp->email,
             'designation_id' => $emp->designation_id ?? null,
             'designation' => $emp->designation_name ?? $emp->designation ?? null,
+            'contact' => $emp->contact ?? $emp->contact_no ?? null,
             'profile_image' => $emp->profile_image,
         ];
 
@@ -746,6 +751,7 @@ class CustomAuthController extends Controller
             'first_name' => $emp->first_name,
             'middle_name' => $emp->middle_name ?? null,
             'last_name' => $emp->last_name,
+            'suffix' => $emp->suffix ?? null,
             'email' => $emp->email,
             'designation_id' => $emp->designation_id ?? null,
             'designation' => $emp->designation_name ?? $emp->designation ?? null,
@@ -798,6 +804,7 @@ class CustomAuthController extends Controller
             'first_name' => $emp->first_name,
             'middle_name' => $emp->middle_name ?? null,
             'last_name' => $emp->last_name,
+            'suffix' => $emp->suffix ?? null,
             'email' => $emp->email,
             'designation_id' => $emp->designation_id ?? null,
             'designation' => $emp->designation_name ?? $emp->designation ?? null,
@@ -851,6 +858,7 @@ class CustomAuthController extends Controller
             'first_name' => $emp->first_name,
             'middle_name' => isset($emp->middle_name) ? $emp->middle_name : null,
             'last_name' => $emp->last_name,
+            'suffix' => isset($emp->suffix) ? $emp->suffix : null,
             'email' => $emp->email ?? null,
             'designation_id' => $emp->designation_id ?? null,
             'designation' => $emp->designation_name ?? $emp->designation ?? null,
@@ -932,6 +940,7 @@ class CustomAuthController extends Controller
             'first_name' => $emp->first_name,
             'middle_name' => $emp->middle_name ?? null,
             'last_name' => $emp->last_name,
+            'suffix' => $emp->suffix ?? null,
             'email' => $emp->email,
             'designation_id' => $emp->designation_id ?? null,
             'designation' => $emp->designation_name ?? $emp->designation ?? null,
@@ -1203,20 +1212,57 @@ class CustomAuthController extends Controller
 
         $validated = $request->validate([
             'first_name' => 'required|string|max:50',
+            'middle_name' => 'nullable|string|max:50',
             'last_name' => 'required|string|max:50',
-            'contact' => 'required|string|max:20',
+            'suffix' => 'nullable|string|max:20',
+            'dob' => 'nullable|date',
+            'place_of_birth' => 'nullable|string|max:255',
+            'contact' => 'nullable|string|max:20',
             'email' => ['required', 'email', Rule::unique('employees', 'email')->ignore($id)],
             'designation_id' => ['nullable', 'exists:designations,id'],
             'profile_image' => 'nullable|image|max:2048',
         ]);
 
+        $currentEmployee = DB::table('employees')
+            ->where('id', $id)
+            ->select('contact', 'dob')
+            ->first();
+
+        $contactWasProvided = $request->exists('contact');
+        $normalizedContact = isset($validated['contact'])
+            ? trim((string) $validated['contact'])
+            : null;
+        $dobWasProvided = $request->exists('dob');
+        $normalizedDob = $validated['dob'] ?? null;
+
         $update = [
             'first_name' => $validated['first_name'],
             'last_name' => $validated['last_name'],
-            'contact' => $validated['contact'],
+            // Save blank contact as empty string to satisfy NOT NULL db constraint.
+            'contact' => $contactWasProvided
+                ? ($normalizedContact ?? '')
+                : ($currentEmployee->contact ?? ''),
             'email' => $validated['email'],
             'designation_id' => $validated['designation_id'] ?? null,
         ];
+
+        if (Schema::hasColumn('employees', 'middle_name')) {
+            $update['middle_name'] = $validated['middle_name'] ?? null;
+        }
+
+        if (Schema::hasColumn('employees', 'suffix')) {
+            $update['suffix'] = $validated['suffix'] ?? null;
+        }
+
+        if (Schema::hasColumn('employees', 'dob')) {
+            $update['dob'] = $dobWasProvided
+                ? ($normalizedDob ?? ($currentEmployee->dob ?? null))
+                : ($currentEmployee->dob ?? null);
+        }
+
+        if (Schema::hasColumn('employees', 'place_of_birth')) {
+            $update['place_of_birth'] = $validated['place_of_birth'] ?? null;
+        }
 
         if ($request->hasFile('profile_image')) {
             $file = $request->file('profile_image');
@@ -1257,7 +1303,11 @@ class CustomAuthController extends Controller
         $head = [
             'id' => $h->id,
             'first_name' => $h->first_name,
+            'middle_name' => $h->middle_name ?? null,
             'last_name' => $h->last_name,
+            'suffix' => $h->suffix ?? null,
+            'dob' => $h->dob ?? null,
+            'place_of_birth' => $h->place_of_birth ?? null,
             'department' => $h->department,
             'designation_id' => $h->designation_id ?? null,
             'contact' => $h->contact ?? null,
@@ -1660,20 +1710,55 @@ class CustomAuthController extends Controller
 
         $validated = $request->validate([
             'first_name' => 'required|string|max:50',
+            'middle_name' => 'nullable|string|max:50',
             'last_name' => 'required|string|max:50',
-            'contact' => 'required|string|max:20',
+            'suffix' => 'nullable|string|max:20',
+            'dob' => 'nullable|date',
+            'place_of_birth' => 'nullable|string|max:255',
+            'contact' => 'nullable|string|max:20',
             'email' => ['required', 'email', Rule::unique('heads', 'email')->ignore($id)],
             'designation_id' => ['nullable', 'exists:designations,id'],
             'profile_image' => 'nullable|image|max:2048',
         ]);
 
+        $currentHead = DB::table('heads')
+            ->where('id', $id)
+            ->select('contact', 'dob')
+            ->first();
+
+        $contactWasProvided = $request->exists('contact');
+        $normalizedContact = isset($validated['contact'])
+            ? trim((string) $validated['contact'])
+            : null;
+        $dobWasProvided = $request->exists('dob');
+        $normalizedDob = $validated['dob'] ?? null;
+
         $update = [
             'first_name' => $validated['first_name'],
             'last_name' => $validated['last_name'],
-            'contact' => $validated['contact'],
+            // Save blank contact as empty string to satisfy NOT NULL db constraint.
+            'contact' => $contactWasProvided
+                ? ($normalizedContact ?? '')
+                : ($currentHead->contact ?? ''),
             'email' => $validated['email'],
             'designation_id' => $validated['designation_id'] ?? null,
         ];
+
+        if (Schema::hasColumn('heads', 'middle_name')) {
+            $update['middle_name'] = $validated['middle_name'] ?? null;
+        }
+
+        if (Schema::hasColumn('heads', 'suffix')) {
+            $update['suffix'] = $validated['suffix'] ?? null;
+        }
+
+        if (Schema::hasColumn('heads', 'dob')) {
+            $update['dob'] = $dobWasProvided ? $normalizedDob : ($currentHead->dob ?? null);
+        }
+
+        if (Schema::hasColumn('heads', 'place_of_birth')) {
+            $update['place_of_birth'] = $validated['place_of_birth'] ?? null;
+        }
 
         if ($request->hasFile('profile_image')) {
             $file = $request->file('profile_image');
@@ -1714,7 +1799,11 @@ class CustomAuthController extends Controller
         $head = [
             'id' => $h->id,
             'first_name' => $h->first_name,
+            'middle_name' => $h->middle_name ?? null,
             'last_name' => $h->last_name,
+            'suffix' => $h->suffix ?? null,
+            'dob' => $h->dob ?? null,
+            'place_of_birth' => $h->place_of_birth ?? null,
             'email' => $h->email,
             'contact' => $h->contact ?? null,
             'profile_image' => $h->profile_image,
@@ -1820,7 +1909,11 @@ class CustomAuthController extends Controller
         $head = [
             'id' => $h->id,
             'first_name' => $h->first_name,
+            'middle_name' => $h->middle_name ?? null,
             'last_name' => $h->last_name,
+            'suffix' => $h->suffix ?? null,
+            'dob' => $h->dob ?? null,
+            'place_of_birth' => $h->place_of_birth ?? null,
             'email' => $h->email,
             'contact' => $h->contact ?? null,
             'profile_image' => $h->profile_image,
@@ -2737,6 +2830,10 @@ class CustomAuthController extends Controller
             $headColumns[] = 'heads.middle_name';
         }
 
+        if (Schema::hasColumn('heads', 'suffix')) {
+            $headColumns[] = 'heads.suffix';
+        }
+
         if (Schema::hasColumn('heads', 'contact')) {
             $headColumns[] = 'heads.contact';
         }
@@ -2760,6 +2857,10 @@ class CustomAuthController extends Controller
 
         if (Schema::hasColumn('employees', 'middle_name')) {
             $employeeColumns[] = 'employees.middle_name';
+        }
+
+        if (Schema::hasColumn('employees', 'suffix')) {
+            $employeeColumns[] = 'employees.suffix';
         }
 
         if (Schema::hasColumn('employees', 'contact')) {
@@ -2814,6 +2915,7 @@ class CustomAuthController extends Controller
             'first_name' => ['required', 'string', 'max:50'],
             'middle_name' => ['nullable', 'string', 'max:50'],
             'last_name' => ['required', 'string', 'max:50'],
+            'suffix' => ['nullable', 'string', 'max:20'],
             'contact' => ['nullable', 'string', 'max:20'],
             'email' => ['required', 'email', Rule::unique($table, 'email')->ignore($accountId)],
             'designation_id' => ['nullable', 'exists:designations,id'],
@@ -2829,6 +2931,10 @@ class CustomAuthController extends Controller
 
         if (Schema::hasColumn($table, 'middle_name')) {
             $update['middle_name'] = $validated['middle_name'] ?? null;
+        }
+
+        if (Schema::hasColumn($table, 'suffix')) {
+            $update['suffix'] = $validated['suffix'] ?? null;
         }
 
         if (Schema::hasColumn($table, 'contact')) {
@@ -2863,6 +2969,10 @@ class CustomAuthController extends Controller
 
         if (Schema::hasColumn($table, 'middle_name')) {
             $accountColumns[] = "{$table}.middle_name";
+        }
+
+        if (Schema::hasColumn($table, 'suffix')) {
+            $accountColumns[] = "{$table}.suffix";
         }
 
         if (Schema::hasColumn($table, 'contact')) {

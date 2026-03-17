@@ -67,7 +67,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
 
     useEffect(() => {
         const fallbackName = employee
-            ? [employee.first_name, employee.middle_name, employee.last_name].filter(Boolean).join(' ')
+            ? [employee.first_name, employee.middle_name, employee.last_name, employee.suffix].filter(Boolean).join(' ')
             : '';
 
         if (budgetRequest) {
@@ -127,6 +127,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
     useEffect(() => {
         if (employee && !budgetRequest) {
             const fullName = [employee.first_name, employee.middle_name, employee.last_name]
+                .concat(employee.suffix ? [employee.suffix] : [])
                 .filter(Boolean)
                 .join(' ');
 
@@ -215,7 +216,7 @@ export default function BudgetRequest({ employee, budgetRequest = null, isApprov
         router.post('/budget/submit', formData, {
             onSuccess: () => {
                 setSuccessMessage('PCV submitted successfully and sent to head for approval!');
-                const fullName = employee ? [employee.first_name, employee.middle_name, employee.last_name]
+                const fullName = employee ? [employee.first_name, employee.middle_name, employee.last_name, employee.suffix]
                     .filter(Boolean)
                     .join(' ') : '';
 

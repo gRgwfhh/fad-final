@@ -152,7 +152,9 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
         const explicitName = String(request?.requested_by_name || '').trim();
         if (explicitName) return explicitName;
 
-        const fullName = `${request?.first_name || ''} ${request?.last_name || ''}`.trim();
+        const fullName = [request?.first_name || '', request?.middle_name || '', request?.last_name || '', request?.suffix || '']
+            .filter(Boolean)
+            .join(' ');
 
         if (getRequestType(request) === 'RFQ') {
             return fullName || 'N/A';
@@ -293,6 +295,20 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
         return () => document.removeEventListener('keydown', handleEscKey);
     }, [modalOpen, showRejectModal]);
 
+    // Prevent background page from scrolling while any modal is open.
+    useEffect(() => {
+        if (!modalOpen && !showRejectModal) {
+            return undefined;
+        }
+
+        const originalOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        return () => {
+            document.body.style.overflow = originalOverflow;
+        };
+    }, [modalOpen, showRejectModal]);
+
     return (
         <div className="min-h-screen bg-[#091538]" style={{ fontFamily: "'Montserrat', sans-serif" }}>
             <Head title="Procurement Requests" />
@@ -366,34 +382,36 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
                         <div>ACTION</div>
                     </div>
 
-                    <div className="space-y-4 max-h-96 overflow-y-auto border-b border-gray-200 mb-4">
-                        {filteredRequests.length > 0 ? (
-                            filteredRequests.map((row) => {
-                                const formData = getFormData(row);
-                                const requestType = getRequestType(row);
-                                return (
-                                    <div key={row.row_uid || `${row.request_source || row.form_type || 'request'}-${row.id}`} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300 text-sm">
-                                        <div className="text-gray-700 font-medium">{getRequesterName(row, formData)}</div>
-                                        <div className="text-gray-700">{getDisplayDate(row, formData)}</div>
-                                        <div className="text-gray-700 font-semibold">{requestType}</div>
-                                        <div className="text-gray-700">{getDisplayDetail(row, formData)}</div>
-                                        <div className="text-gray-700 font-semibold">
-                                            {getDisplayNumber(row)}
+                    <div className="max-h-96 overflow-y-auto border-b border-gray-200 mb-4 pr-1">
+                        <div className="space-y-4">
+                            {filteredRequests.length > 0 ? (
+                                filteredRequests.map((row) => {
+                                    const formData = getFormData(row);
+                                    const requestType = getRequestType(row);
+                                    return (
+                                        <div key={row.row_uid || `${row.request_source || row.form_type || 'request'}-${row.id}`} className="grid grid-cols-6 gap-4 py-4 border-b border-gray-300 text-sm">
+                                            <div className="text-gray-700 font-medium">{getRequesterName(row, formData)}</div>
+                                            <div className="text-gray-700">{getDisplayDate(row, formData)}</div>
+                                            <div className="text-gray-700 font-semibold">{requestType}</div>
+                                            <div className="text-gray-700">{getDisplayDetail(row, formData)}</div>
+                                            <div className="text-gray-700 font-semibold">
+                                                {getDisplayNumber(row)}
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    onClick={() => openModal(row)}
+                                                    className="bg-[#091538] text-white font-bold px-4 py-1 rounded-lg hover:opacity-90 transition"
+                                                >
+                                                    View
+                                                </button>
+                                            </div>
                                         </div>
-                                        <div className="flex items-center gap-2">
-                                            <button
-                                                onClick={() => openModal(row)}
-                                                className="bg-[#091538] text-white font-bold px-4 py-1 rounded-lg hover:opacity-90 transition"
-                                            >
-                                                View
-                                            </button>
-                                        </div>
-                                    </div>
-                                );
-                            })
-                        ) : (
-                            <div className="text-center text-gray-500 py-8">No requests found for the selected filter</div>
-                        )}
+                                    );
+                                })
+                            ) : (
+                                <div className="text-center text-gray-500 py-8">No requests found for the selected filter</div>
+                            )}
+                        </div>
                     </div>
                 </div>
             </main>
@@ -405,12 +423,20 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
                     && selectedRequest.status === 'approved'
                     && selectedRequest.submitted_by_head === true;
                 return (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60 p-4">
-                        <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6">
-                            <div className="flex justify-between items-center mb-4">
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60 p-4" onClick={closeModal}>
+                        <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden" onClick={(e) => e.stopPropagation()}>
+                            <div className="sticky top-0 z-10 flex justify-between items-center border-b border-gray-200 bg-white px-6 py-4">
                                 <h3 className="text-xl font-black text-[#091538]">{requestType === 'RFQ' ? 'RFQ Details' : 'Purchase Request Details'}</h3>
-                                <button onClick={closeModal} className="text-gray-500 hover:text-gray-700 text-2xl font-bold">×</button>
+                                <button
+                                    onClick={closeModal}
+                                    className="h-9 w-9 rounded-full text-gray-500 hover:bg-gray-100 hover:text-gray-700 text-2xl font-bold leading-none"
+                                    aria-label="Close request details"
+                                >
+                                    ×
+                                </button>
                             </div>
+
+                            <div className="max-h-[calc(90vh-74px)] overflow-y-auto p-6">
 
                             <div className="grid grid-cols-2 gap-4 text-sm mb-6">
                                 <div><span className="font-bold">Employee:</span> {getRequesterName(selectedRequest, formData)}</div>
@@ -526,6 +552,7 @@ export default function ProcurementRequests({ head, pendingRequests = [], approv
                                     </button>
                                 </div>
                             )}
+                            </div>
                         </div>
                     </div>
                 );

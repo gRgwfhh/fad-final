@@ -236,7 +236,8 @@ export default function BudgetLiquidations({ liquidations = [] }) {
         const firstName = liquidation.first_name || '';
         const middleName = liquidation.middle_name || '';
         const lastName = liquidation.last_name || '';
-        return `${firstName} ${middleName} ${lastName}`.trim();
+        const suffix = liquidation.suffix || '';
+        return `${firstName} ${middleName} ${lastName} ${suffix}`.trim();
     };
 
     return (

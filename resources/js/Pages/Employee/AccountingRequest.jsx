@@ -27,7 +27,7 @@ export default function AccountingRequest({ employee, unreadNotifications = 0, r
 
             setFormData(prev => ({
                 ...prev,
-                cnpcaEmployeeName: `${employee.first_name} ${employee.last_name}`, // auto-fill name
+                cnpcaEmployeeName: [employee.first_name, employee.middle_name, employee.last_name, employee.suffix].filter(Boolean).join(' '), // auto-fill name
                 cnpcaEmployeePosition: designation, // auto-fill designation
             }));
         }

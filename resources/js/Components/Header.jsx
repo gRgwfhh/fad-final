@@ -2,18 +2,31 @@ import React, { useState, useRef, useEffect } from 'react';
 import { router } from '@inertiajs/react';
 import DesignationDropdown from './DesignationDropdown';
 
+const buildProfileState = (user) => ({
+    first_name: user?.first_name ?? user?.firstname ?? '',
+    middle_name: user?.middle_name ?? user?.middlename ?? '',
+    last_name: user?.last_name ?? user?.lastname ?? '',
+    suffix: user?.suffix ?? '',
+    designation_id: user?.designation_id ?? '',
+    contact: user?.contact ?? '',
+    email: user?.email ?? '',
+    profile_image: null,
+});
+
+const resolveProfileImage = (profileImage) => {
+    if (!profileImage) {
+        return '/images/def_prof.jpg';
+    }
+
+    return profileImage.startsWith('http') || profileImage.startsWith('/') || profileImage.startsWith('data')
+        ? profileImage
+        : `/${profileImage}`;
+};
+
 export default function Header({ user, role = 'head', accountLabel = 'Account', unreadNotifications = 0 }) {
-    const firstName = user?.first_name ?? user?.firstname ?? '';
-    const lastName = user?.last_name ?? user?.lastname ?? '';
-    const email = user?.email ?? '';
-    const contact = user?.contact ?? '';
-    const designationId = user?.designation_id ?? '';
     const isAdmin = role === 'admin';
-    const initialImageSrc = user?.profile_image 
-        ? (user.profile_image.startsWith('http') || user.profile_image.startsWith('/') || user.profile_image.startsWith('data') 
-            ? user.profile_image 
-            : `/${user.profile_image}`)
-        : '/images/def_prof.jpg';
+    const initialProfile = buildProfileState(user);
+    const initialImageSrc = resolveProfileImage(user?.profile_image);
 
     const [notificationOpen, setNotificationOpen] = useState(false);
     const [notifications, setNotifications] = useState([]);
@@ -26,15 +39,10 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
     const [profileTab, setProfileTab] = useState('edit'); // 'edit' or 'password'
     const [passwordForm, setPasswordForm] = useState({ current_password: '', new_password: '', confirm_password: '' });
     const [passwordErrors, setPasswordErrors] = useState({});
+    const [savedProfile, setSavedProfile] = useState(initialProfile);
+    const [savedImageSrc, setSavedImageSrc] = useState(initialImageSrc);
     const [preview, setPreview] = useState(initialImageSrc);
-    const [form, setForm] = useState({
-        first_name: firstName || user?.first_name || user?.firstname || '',
-        last_name: lastName || user?.last_name || user?.lastname || '',
-        designation_id: designationId || user?.designation_id || '',
-        contact: contact || user?.contact || '',
-        email: email || user?.email || '',
-        profile_image: null,
-    });
+    const [form, setForm] = useState(initialProfile);
 
     const fileRef = useRef();
     const headerRef = useRef();
@@ -43,7 +51,18 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
     const imageSrc = preview || '/images/def_prof.jpg';
     const updateEndpoint = role === 'head' ? '/head/profile/update' : (role === 'employee' ? '/employee/profile/update' : '/admin/profile/update');
     // Display name uses form state to reflect real-time updates
-    const displayName = `${form.first_name || 'User'} ${form.last_name || ''}`.trim() || 'User';
+    const middleInitial = String(form.middle_name || '').trim().charAt(0);
+    const displayName = `${form.first_name || 'User'}${middleInitial ? ` ${middleInitial}.` : ''} ${form.last_name || ''}${form.suffix ? ` ${form.suffix}` : ''}`.trim() || 'User';
+
+    useEffect(() => {
+        const nextProfile = buildProfileState(user);
+        const nextImageSrc = resolveProfileImage(user?.profile_image);
+
+        setSavedProfile(nextProfile);
+        setSavedImageSrc(nextImageSrc);
+        setPreview(nextImageSrc);
+        setForm(nextProfile);
+    }, [user]);
 
     useEffect(() => {
         if (showSuccess) {
@@ -58,7 +77,9 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
 
         const fd = new FormData();
         fd.append('first_name', form.first_name);
+        fd.append('middle_name', form.middle_name || '');
         fd.append('last_name', form.last_name);
+        fd.append('suffix', form.suffix || '');
         if (!isAdmin && form.designation_id !== '') {
             fd.append('designation_id', String(form.designation_id));
         }
@@ -90,10 +111,28 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
             }
 
             if (data.success) {
+                const nextSavedProfile = {
+                    first_name: form.first_name,
+                    middle_name: form.middle_name || '',
+                    last_name: form.last_name,
+                    suffix: form.suffix || '',
+                    designation_id: form.designation_id,
+                    contact: form.contact || '',
+                    email: form.email,
+                    profile_image: null,
+                };
+                const nextImageSrc = data.profile_image
+                    ? resolveProfileImage(data.profile_image)
+                    : savedImageSrc;
+
+                setSavedProfile(nextSavedProfile);
+                setSavedImageSrc(nextImageSrc);
+                setForm(nextSavedProfile);
+
                 if (data.profile_image) {
-                    const imagePath = data.profile_image.startsWith('/') ? data.profile_image : '/' + data.profile_image;
-                    setPreview(imagePath);
+                    setPreview(nextImageSrc);
                 }
+
                 setEditMode(false);
                 setProfileOpen(false);
                 setShowSuccess(true);
@@ -551,14 +590,22 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                                     )}
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-4">
+                                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
                                     <div>
                                         <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">First Name</label>
                                         <input type="text" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
                                     </div>
                                     <div>
+                                        <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Middle Name</label>
+                                        <input type="text" value={form.middle_name} onChange={(e) => setForm({ ...form, middle_name: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
+                                    </div>
+                                    <div>
                                         <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Last Name</label>
                                         <input type="text" value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Suffix</label>
+                                        <input type="text" value={form.suffix} onChange={(e) => setForm({ ...form, suffix: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" placeholder="Jr., Sr., III" />
                                     </div>
                                 </div>
 
@@ -598,7 +645,7 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                                         <button type="button" onClick={() => setEditMode(true)} className="flex-1 bg-[#091538] text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg">Edit Profile</button>
                                     ) : (
                                         <>
-                                            <button type="button" onClick={() => { setEditMode(false); setForm({ first_name: firstName || user?.first_name || user?.firstname || '', last_name: lastName || user?.last_name || user?.lastname || '', designation_id: designationId || user?.designation_id || '', contact: contact || user?.contact || '', email: email || user?.email || '', profile_image: null }); setPreview(initialImageSrc); }} className="flex-1 bg-gray-400 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide">Cancel</button>
+                                            <button type="button" onClick={() => { setEditMode(false); setForm(savedProfile); setPreview(savedImageSrc); }} className="flex-1 bg-gray-400 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide">Cancel</button>
                                             <button type="submit" className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg">Save Changes</button>
                                         </>
                                     )}

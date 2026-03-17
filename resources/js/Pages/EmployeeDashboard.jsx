@@ -273,6 +273,20 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
         };
     }, [showRequestToggle, showModal, rfqSubmittedModalMessage]);
 
+    // Prevent background page scroll while request details modal is open.
+    useEffect(() => {
+        if (!showModal) {
+            return undefined;
+        }
+
+        const originalOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        return () => {
+            document.body.style.overflow = originalOverflow;
+        };
+    }, [showModal]);
+
     // Add fetch function for real-time approved HR request, PCV, or CONPCA
     async function fetchApprovedRequest(id, requestType = 'hr', request = null) {
         try {
@@ -511,7 +525,9 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
         const getRequestedName = () => {
             if (requestedBy.printedName) return requestedBy.printedName;
             if (requestedBy.name) return requestedBy.name;
-            return `${request?.first_name || ''} ${request?.last_name || ''}`.trim();
+            return [request?.first_name || '', request?.middle_name || '', request?.last_name || '', request?.suffix || '']
+                .filter(Boolean)
+                .join(' ');
         };
 
         const getRequestedDesignation = () => {
@@ -1678,18 +1694,17 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
                                                         <div className="mb-2">
                                                             <p className="mb-1">NAME:</p>
                                                             <div className="flex gap-2">
-                                                                <div className="flex-1 text-center">
-                                                                    <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{selectedFormData.firstName || ''}</p>
-                                                                    <p style={{ fontSize: '7px', marginTop: '2px' }}>(FIRST NAME)</p>
-                                                                </div>
-                                                                <div className="flex-1 text-center">
-                                                                    <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{selectedFormData.middleName || ''}</p>
-                                                                    <p style={{ fontSize: '7px', marginTop: '2px' }}>(MIDDLE NAME)</p>
-                                                                </div>
-                                                                <div className="flex-1 text-center">
-                                                                    <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{selectedFormData.familyName || ''}</p>
-                                                                    <p style={{ fontSize: '7px', marginTop: '2px' }}>(FAMILY NAME)</p>
-                                                                </div>
+                                                                {[
+                                                                    { value: selectedFormData.firstName || '', label: 'FIRST NAME', flexClass: 'flex-1' },
+                                                                    ...(selectedFormData.middleName ? [{ value: selectedFormData.middleName, label: 'MIDDLE NAME', flexClass: 'flex-1' }] : []),
+                                                                    { value: selectedFormData.familyName || '', label: 'FAMILY NAME', flexClass: 'flex-1' },
+                                                                    ...(selectedFormData.suffix ? [{ value: selectedFormData.suffix, label: 'SUFFIX', flexClass: 'flex-[0.7]' }] : []),
+                                                                ].map((field) => (
+                                                                    <div key={field.label} className={`${field.flexClass} text-center`}>
+                                                                        <p style={{ ...underlineStyle, fontSize: '8px', width: '100%' }}>{field.value}</p>
+                                                                        <p style={{ fontSize: '7px', marginTop: '2px' }}>({field.label})</p>
+                                                                    </div>
+                                                                ))}
                                                             </div>
                                                         </div>
 
