@@ -384,6 +384,18 @@ class AccountingController extends Controller
                 return response()->json(['success' => false, 'error' => 'You cannot approve your own submitted request.'], 403);
             }
 
+            $currentStatus = strtolower((string) ($document->status ?? ''));
+            if (!in_array($currentStatus, ['pending', 'submitted'], true)) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'Only pending accounting requests can be approved.',
+                ], 409);
+            }
+
+            $documentLabel = $sourceTable === 'conpca_documents' || strtolower((string) ($document->document_type ?? '')) === 'conpca'
+                ? 'CONPCA'
+                : 'COAF';
+
             // Update document status
             $updateData = [
                 'status' => 'approved',
@@ -405,14 +417,14 @@ class AccountingController extends Controller
                 ->where('id', $documentId)
                 ->update($updateData);
 
-            $approvalMessage = 'Your accounting document has been approved.';
+            $approvalMessage = "Your {$documentLabel} document request has been approved.";
 
             // Notify the requester
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $document->user_id,
                 'type' => 'accounting_approved',
-                'title' => 'Accounting Document Approved',
+                'title' => "{$documentLabel} Document Approved",
                 'message' => $approvalMessage,
                 'related_request_id' => $documentId,
                 'is_read' => false,
@@ -423,7 +435,7 @@ class AccountingController extends Controller
             EmailNotificationHelper::sendToRecipient(
                 'employee',
                 (int) $document->user_id,
-                'Accounting Document Approved',
+                "{$documentLabel} Document Approved",
                 $approvalMessage,
                 url('/employee_dashboard')
             );
@@ -441,7 +453,7 @@ class AccountingController extends Controller
                     EmailNotificationHelper::sendToRecipient(
                         'head',
                         (int) $head->id,
-                        'Accounting Document Approved',
+                        "{$documentLabel} Document Approved",
                         $approvalMessage,
                         url('/head_dashboard')
                     );
@@ -519,6 +531,18 @@ class AccountingController extends Controller
                 return response()->json(['success' => false, 'error' => 'You cannot decline your own submitted request.'], 403);
             }
 
+            $currentStatus = strtolower((string) ($document->status ?? ''));
+            if (!in_array($currentStatus, ['pending', 'submitted'], true)) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'Only pending accounting requests can be declined.',
+                ], 409);
+            }
+
+            $documentLabel = $sourceTable === 'conpca_documents' || strtolower((string) ($document->document_type ?? '')) === 'conpca'
+                ? 'CONPCA'
+                : 'COAF';
+
             // Update document status
             DB::table($sourceTable)
                 ->where('id', $documentId)
@@ -529,14 +553,14 @@ class AccountingController extends Controller
                     'updated_at' => now(),
                 ]);
 
-            $rejectionMessage = 'Your accounting document has been rejected. Reason: ' . trim((string) $validated['reason']);
+            $rejectionMessage = "Your {$documentLabel} document request has been rejected. Reason: " . trim((string) $validated['reason']);
 
             // Notify the requester
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $document->user_id,
                 'type' => 'accounting_rejected',
-                'title' => 'Accounting Document Rejected',
+                'title' => "{$documentLabel} Document Rejected",
                 'message' => $rejectionMessage,
                 'related_request_id' => $documentId,
                 'is_read' => false,
@@ -547,7 +571,7 @@ class AccountingController extends Controller
             EmailNotificationHelper::sendToRecipient(
                 'employee',
                 (int) $document->user_id,
-                'Accounting Document Rejected',
+                "{$documentLabel} Document Rejected",
                 $rejectionMessage,
                 url('/employee_dashboard')
             );
@@ -565,7 +589,7 @@ class AccountingController extends Controller
                     EmailNotificationHelper::sendToRecipient(
                         'head',
                         (int) $head->id,
-                        'Accounting Document Rejected',
+                        "{$documentLabel} Document Rejected",
                         $rejectionMessage,
                         url('/head_dashboard')
                     );
