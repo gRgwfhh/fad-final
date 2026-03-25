@@ -28,6 +28,8 @@ class OfficeController extends Controller
             'id' => $a->id,
             'firstname' => $a->firstname,
             'lastname' => $a->lastname,
+            'middle_name' => $a->middle_name ?? $a->middlename ?? null,
+            'middlename' => $a->middlename ?? $a->middle_name ?? null,
             'email' => $a->email,
         ];
 

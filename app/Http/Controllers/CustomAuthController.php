@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\PasswordChangedAlert;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Illuminate\Validation\Rule;
@@ -123,6 +125,8 @@ class CustomAuthController extends Controller
             'firstname' => $a->firstname,
             'lastname' => $a->lastname,
             'first_name' => $a->firstname,
+            'middle_name' => $a->middle_name ?? $a->middlename ?? null,
+            'middlename' => $a->middlename ?? $a->middle_name ?? null,
             'last_name' => $a->lastname,
             'email' => $a->email,
         ];
@@ -386,6 +390,7 @@ class CustomAuthController extends Controller
 
         $validated = $request->validate([
             'first_name' => 'required|string|max:50',
+            'middle_name' => 'nullable|string|max:50',
             'last_name' => 'required|string|max:50',
             'email' => ['required', 'email', Rule::unique('admins', 'email')->ignore($id)],
         ]);
@@ -395,6 +400,12 @@ class CustomAuthController extends Controller
             'lastname' => $validated['last_name'],
             'email' => $validated['email'],
         ];
+
+        if (Schema::hasColumn('admins', 'middle_name')) {
+            $update['middle_name'] = $validated['middle_name'] ?? null;
+        } elseif (Schema::hasColumn('admins', 'middlename')) {
+            $update['middlename'] = $validated['middle_name'] ?? null;
+        }
 
         DB::table('admins')->where('id', $id)->update($update);
 
@@ -472,22 +483,47 @@ class CustomAuthController extends Controller
         $email = $data['email'];
         $newPassword = $data['new_password'];
         $hashed = Hash::make($newPassword);
+        $changedAt = now()->format('F d, Y g:i A');
 
         // Try admins first
-        $updated = DB::table('admins')->where('email', $email)->update(['password' => $hashed]);
-        if ($updated) {
+        $admin = DB::table('admins')->where('email', $email)->first();
+        if ($admin) {
+            DB::table('admins')->where('id', $admin->id)->update(['password' => $hashed]);
+
+            $fullName = trim(((string) ($admin->firstname ?? '')) . ' ' . ((string) ($admin->lastname ?? '')));
+            Mail::to($email)->queue(new PasswordChangedAlert(
+                userName: $fullName !== '' ? $fullName : 'User',
+                changedAt: $changedAt,
+            ));
+
             return response()->json(['message' => 'Admin password updated successfully!', 'type' => 'green']);
         }
 
         // Try heads
-        $updated = DB::table('heads')->where('email', $email)->update(['password' => $hashed]);
-        if ($updated) {
+        $head = DB::table('heads')->where('email', $email)->first();
+        if ($head) {
+            DB::table('heads')->where('id', $head->id)->update(['password' => $hashed]);
+
+            $fullName = trim(((string) ($head->first_name ?? '')) . ' ' . ((string) ($head->last_name ?? '')));
+            Mail::to($email)->queue(new PasswordChangedAlert(
+                userName: $fullName !== '' ? $fullName : 'User',
+                changedAt: $changedAt,
+            ));
+
             return response()->json(['message' => 'Head password updated successfully!', 'type' => 'green']);
         }
 
         // Try employees
-        $updated = DB::table('employees')->where('email', $email)->update(['password' => $hashed]);
-        if ($updated) {
+        $employee = DB::table('employees')->where('email', $email)->first();
+        if ($employee) {
+            DB::table('employees')->where('id', $employee->id)->update(['password' => $hashed]);
+
+            $fullName = trim(((string) ($employee->first_name ?? '')) . ' ' . ((string) ($employee->last_name ?? '')));
+            Mail::to($email)->queue(new PasswordChangedAlert(
+                userName: $fullName !== '' ? $fullName : 'User',
+                changedAt: $changedAt,
+            ));
+
             return response()->json(['message' => 'Employee password updated successfully!', 'type' => 'green']);
         }
 
@@ -2272,7 +2308,6 @@ class CustomAuthController extends Controller
         if ($h->department === 'Accounting') {
             $accountingPendingRequests = DB::table('accounting_documents')
                 ->leftJoin('employees', 'accounting_documents.user_id', '=', 'employees.id')
-                ->leftJoin('heads', 'accounting_documents.user_id', '=', 'heads.id')
                 ->where('accounting_documents.document_type', 'coaf')
                 ->whereIn('accounting_documents.status', ['pending', 'submitted'])
                 ->select(
@@ -2298,9 +2333,9 @@ class CustomAuthController extends Controller
                     DB::raw("'accounting_documents' as request_source"),
                     DB::raw("'COAF Document' as form_type"),
                     DB::raw("'Accounting' as department"),
-                    DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.first_name ELSE COALESCE(employees.first_name, heads.first_name) END as first_name"),
-                    DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.last_name ELSE COALESCE(employees.last_name, heads.last_name) END as last_name"),
-                    DB::raw("COALESCE(NULLIF(employees.email, ''), heads.email) as email")
+                    'employees.first_name',
+                    'employees.last_name',
+                    'employees.email'
                 )
                 ->orderBy('accounting_documents.created_at', 'desc')
                 ->get()
@@ -2310,7 +2345,6 @@ class CustomAuthController extends Controller
 
             $accountingApprovedRequests = DB::table('accounting_documents')
                 ->leftJoin('employees', 'accounting_documents.user_id', '=', 'employees.id')
-                ->leftJoin('heads', 'accounting_documents.user_id', '=', 'heads.id')
                 ->where('accounting_documents.document_type', 'coaf')
                 ->where('accounting_documents.status', 'approved')
                 ->select(
@@ -2336,9 +2370,9 @@ class CustomAuthController extends Controller
                     DB::raw("'accounting_documents' as request_source"),
                     DB::raw("'COAF Document' as form_type"),
                     DB::raw("'Accounting' as department"),
-                    DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.first_name ELSE COALESCE(employees.first_name, heads.first_name) END as first_name"),
-                    DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.last_name ELSE COALESCE(employees.last_name, heads.last_name) END as last_name"),
-                    DB::raw("COALESCE(NULLIF(employees.email, ''), heads.email) as email")
+                    'employees.first_name',
+                    'employees.last_name',
+                    'employees.email'
                 )
                 ->orderBy('accounting_documents.updated_at', 'desc')
                 ->get()
@@ -2348,7 +2382,6 @@ class CustomAuthController extends Controller
 
             $accountingRejectedRequests = DB::table('accounting_documents')
                 ->leftJoin('employees', 'accounting_documents.user_id', '=', 'employees.id')
-                ->leftJoin('heads', 'accounting_documents.user_id', '=', 'heads.id')
                 ->where('accounting_documents.document_type', 'coaf')
                 ->where('accounting_documents.status', 'rejected')
                 ->select(
@@ -2374,9 +2407,9 @@ class CustomAuthController extends Controller
                     DB::raw("'accounting_documents' as request_source"),
                     DB::raw("'COAF Document' as form_type"),
                     DB::raw("'Accounting' as department"),
-                    DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.first_name ELSE COALESCE(employees.first_name, heads.first_name) END as first_name"),
-                    DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.last_name ELSE COALESCE(employees.last_name, heads.last_name) END as last_name"),
-                    DB::raw("COALESCE(NULLIF(employees.email, ''), heads.email) as email")
+                    'employees.first_name',
+                    'employees.last_name',
+                    'employees.email'
                 )
                 ->orderBy('accounting_documents.updated_at', 'desc')
                 ->get()
@@ -2387,7 +2420,6 @@ class CustomAuthController extends Controller
             if (Schema::hasTable('conpca_documents')) {
                 $conpcaPendingRequests = DB::table('conpca_documents')
                     ->leftJoin('employees', 'conpca_documents.user_id', '=', 'employees.id')
-                    ->leftJoin('heads', 'conpca_documents.user_id', '=', 'heads.id')
                     ->whereIn('conpca_documents.status', ['pending', 'submitted'])
                     ->select(
                         'conpca_documents.id',
@@ -2412,9 +2444,9 @@ class CustomAuthController extends Controller
                         DB::raw("'conpca_documents' as request_source"),
                         DB::raw("'CONPCA Document' as form_type"),
                         DB::raw("'Accounting' as department"),
-                        DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.first_name ELSE COALESCE(employees.first_name, heads.first_name) END as first_name"),
-                        DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.last_name ELSE COALESCE(employees.last_name, heads.last_name) END as last_name"),
-                        DB::raw("COALESCE(NULLIF(employees.email, ''), heads.email) as email")
+                        'employees.first_name',
+                        'employees.last_name',
+                        'employees.email'
                     )
                     ->orderBy('conpca_documents.created_at', 'desc')
                     ->get()
@@ -2424,7 +2456,6 @@ class CustomAuthController extends Controller
 
                 $conpcaApprovedRequests = DB::table('conpca_documents')
                     ->leftJoin('employees', 'conpca_documents.user_id', '=', 'employees.id')
-                    ->leftJoin('heads', 'conpca_documents.user_id', '=', 'heads.id')
                     ->where('conpca_documents.status', 'approved')
                     ->select(
                         'conpca_documents.id',
@@ -2449,9 +2480,9 @@ class CustomAuthController extends Controller
                         DB::raw("'conpca_documents' as request_source"),
                         DB::raw("'CONPCA Document' as form_type"),
                         DB::raw("'Accounting' as department"),
-                        DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.first_name ELSE COALESCE(employees.first_name, heads.first_name) END as first_name"),
-                        DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.last_name ELSE COALESCE(employees.last_name, heads.last_name) END as last_name"),
-                        DB::raw("COALESCE(NULLIF(employees.email, ''), heads.email) as email")
+                        'employees.first_name',
+                        'employees.last_name',
+                        'employees.email'
                     )
                     ->orderBy('conpca_documents.updated_at', 'desc')
                     ->get()
@@ -2461,7 +2492,6 @@ class CustomAuthController extends Controller
 
                 $conpcaRejectedRequests = DB::table('conpca_documents')
                     ->leftJoin('employees', 'conpca_documents.user_id', '=', 'employees.id')
-                    ->leftJoin('heads', 'conpca_documents.user_id', '=', 'heads.id')
                     ->where('conpca_documents.status', 'rejected')
                     ->select(
                         'conpca_documents.id',
@@ -2486,9 +2516,9 @@ class CustomAuthController extends Controller
                         DB::raw("'conpca_documents' as request_source"),
                         DB::raw("'CONPCA Document' as form_type"),
                         DB::raw("'Accounting' as department"),
-                        DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.first_name ELSE COALESCE(employees.first_name, heads.first_name) END as first_name"),
-                        DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.last_name ELSE COALESCE(employees.last_name, heads.last_name) END as last_name"),
-                        DB::raw("COALESCE(NULLIF(employees.email, ''), heads.email) as email")
+                        'employees.first_name',
+                        'employees.last_name',
+                        'employees.email'
                     )
                     ->orderBy('conpca_documents.updated_at', 'desc')
                     ->get()
@@ -2604,7 +2634,6 @@ class CustomAuthController extends Controller
 
             $headAccountingRequests = DB::table('accounting_documents')
                 ->leftJoin('employees', 'accounting_documents.user_id', '=', 'employees.id')
-                ->leftJoin('heads', 'accounting_documents.user_id', '=', 'heads.id')
                 ->where('accounting_documents.document_type', 'coaf')
                 ->whereIn('accounting_documents.user_id', $headLinkedEmployeeIds->all())
                 ->whereIn('accounting_documents.status', ['pending', 'submitted', 'approved', 'rejected'])
@@ -2631,9 +2660,9 @@ class CustomAuthController extends Controller
                     DB::raw("'accounting_documents' as request_source"),
                     DB::raw("'COAF Document' as form_type"),
                     DB::raw("'Accounting' as department"),
-                    DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.first_name ELSE COALESCE(employees.first_name, heads.first_name) END as first_name"),
-                    DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.last_name ELSE COALESCE(employees.last_name, heads.last_name) END as last_name"),
-                    DB::raw("COALESCE(NULLIF(employees.email, ''), heads.email) as email")
+                    'employees.first_name',
+                    'employees.last_name',
+                    'employees.email'
                 )
                 ->orderBy('accounting_documents.updated_at', 'desc')
                 ->get()
@@ -2645,7 +2674,6 @@ class CustomAuthController extends Controller
             if (Schema::hasTable('conpca_documents')) {
                 $headConpcaRequests = DB::table('conpca_documents')
                     ->leftJoin('employees', 'conpca_documents.user_id', '=', 'employees.id')
-                    ->leftJoin('heads', 'conpca_documents.user_id', '=', 'heads.id')
                     ->whereIn('conpca_documents.user_id', $headLinkedEmployeeIds->all())
                     ->whereIn('conpca_documents.status', ['pending', 'submitted', 'approved', 'rejected'])
                     ->select(
@@ -2671,9 +2699,9 @@ class CustomAuthController extends Controller
                         DB::raw("'conpca_documents' as request_source"),
                         DB::raw("'CONPCA Document' as form_type"),
                         DB::raw("'Accounting' as department"),
-                        DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.first_name ELSE COALESCE(employees.first_name, heads.first_name) END as first_name"),
-                        DB::raw("CASE WHEN employees.id IS NOT NULL AND LOWER(TRIM(COALESCE(employees.first_name, ''))) = 'employee' AND LOWER(TRIM(COALESCE(employees.last_name, ''))) = 'employee' AND heads.id IS NOT NULL THEN heads.last_name ELSE COALESCE(employees.last_name, heads.last_name) END as last_name"),
-                        DB::raw("COALESCE(NULLIF(employees.email, ''), heads.email) as email")
+                        'employees.first_name',
+                        'employees.last_name',
+                        'employees.email'
                     )
                     ->orderBy('conpca_documents.updated_at', 'desc')
                     ->get()
@@ -2807,6 +2835,8 @@ class CustomAuthController extends Controller
             'id' => $a->id,
             'firstname' => $a->firstname,
             'lastname' => $a->lastname,
+            'middle_name' => $a->middle_name ?? $a->middlename ?? null,
+            'middlename' => $a->middlename ?? $a->middle_name ?? null,
             'email' => $a->email,
         ];
 
@@ -3012,6 +3042,8 @@ class CustomAuthController extends Controller
             'id' => $a->id,
             'firstname' => $a->firstname,
             'lastname' => $a->lastname,
+            'middle_name' => $a->middle_name ?? $a->middlename ?? null,
+            'middlename' => $a->middlename ?? $a->middle_name ?? null,
             'email' => $a->email,
         ];
 
@@ -3040,6 +3072,8 @@ class CustomAuthController extends Controller
             'firstname' => $a->firstname,
             'lastname' => $a->lastname,
             'first_name' => $a->firstname,
+            'middle_name' => $a->middle_name ?? $a->middlename ?? null,
+            'middlename' => $a->middlename ?? $a->middle_name ?? null,
             'last_name' => $a->lastname,
             'email' => $a->email,
         ];

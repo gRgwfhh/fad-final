@@ -299,27 +299,27 @@ export default function ManageAccounts() {
             </main>
 
             {selectedAccount && (
-                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-                    <div className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl overflow-hidden">
-                        <div className="px-6 py-4 bg-[#091538] text-white flex items-center justify-between">
-                            <h3 className="font-black uppercase tracking-widest text-sm">
-                                Manage {selectedAccount.label} Account
-                            </h3>
-                            <button
-                                type="button"
-                                onClick={closeEditor}
-                                className="text-xs font-bold uppercase tracking-widest hover:opacity-80"
-                            >
-                                Close
-                            </button>
-                        </div>
+                <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
+                    <div className="w-full max-w-3xl bg-white rounded-3xl shadow-2xl p-8 md:p-10 relative my-8">
+                        <button
+                            type="button"
+                            onClick={closeEditor}
+                            className="absolute top-5 right-6 text-3xl text-gray-600 hover:text-gray-900 transition-colors font-black"
+                        >
+                            ×
+                        </button>
 
-                        <form onSubmit={handleSave} className="p-6 space-y-4">
+                        <h3 className="text-2xl font-black text-[#091538] uppercase tracking-wider mb-2">
+                            Manage {selectedAccount.label} Account
+                        </h3>
+                        <p className="text-gray-400 font-bold text-sm uppercase mb-8">Profile Details</p>
+
+                        <form onSubmit={handleSave} className="space-y-6">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">First Name</label>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">First Name</label>
                                     <input
-                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
                                         value={form.first_name}
                                         onChange={(e) => setForm((prev) => ({ ...prev, first_name: e.target.value }))}
                                     />
@@ -327,9 +327,9 @@ export default function ManageAccounts() {
                                 </div>
 
                                 <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Middle Name</label>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Middle Name</label>
                                     <input
-                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
                                         value={form.middle_name}
                                         onChange={(e) => setForm((prev) => ({ ...prev, middle_name: e.target.value }))}
                                     />
@@ -337,9 +337,9 @@ export default function ManageAccounts() {
                                 </div>
 
                                 <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Last Name</label>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Last Name</label>
                                     <input
-                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
                                         value={form.last_name}
                                         onChange={(e) => setForm((prev) => ({ ...prev, last_name: e.target.value }))}
                                     />
@@ -347,20 +347,22 @@ export default function ManageAccounts() {
                                 </div>
 
                                 <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Suffix</label>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Suffix</label>
                                     <input
-                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
                                         value={form.suffix}
                                         onChange={(e) => setForm((prev) => ({ ...prev, suffix: e.target.value }))}
                                         placeholder="Jr., Sr., III"
                                     />
                                     {errors.suffix && <p className="text-red-500 text-xs mt-1">{errors.suffix}</p>}
                                 </div>
+                            </div>
 
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Contact</label>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Contact</label>
                                     <input
-                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
                                         value={form.contact}
                                         onChange={(e) => setForm((prev) => ({ ...prev, contact: e.target.value }))}
                                     />
@@ -368,10 +370,10 @@ export default function ManageAccounts() {
                                 </div>
 
                                 <div className="md:col-span-2">
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Email</label>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Email</label>
                                     <input
                                         type="email"
-                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
                                         value={form.email}
                                         onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
                                     />
@@ -379,9 +381,9 @@ export default function ManageAccounts() {
                                 </div>
 
                                 <div className="md:col-span-2">
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Designation</label>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Designation</label>
                                     <select
-                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium bg-white"
                                         value={form.designation_id}
                                         onChange={(e) => setForm((prev) => ({ ...prev, designation_id: e.target.value }))}
                                     >
@@ -396,10 +398,10 @@ export default function ManageAccounts() {
                                 </div>
 
                                 <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">New Password</label>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">New Password</label>
                                     <input
                                         type="password"
-                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
                                         value={form.new_password}
                                         onChange={(e) => setForm((prev) => ({ ...prev, new_password: e.target.value }))}
                                         placeholder="Leave blank to keep current"
@@ -408,10 +410,10 @@ export default function ManageAccounts() {
                                 </div>
 
                                 <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Confirm Password</label>
+                                    <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Confirm Password</label>
                                     <input
                                         type="password"
-                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                        className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors font-medium"
                                         value={form.new_password_confirmation}
                                         onChange={(e) => setForm((prev) => ({ ...prev, new_password_confirmation: e.target.value }))}
                                     />
@@ -424,18 +426,18 @@ export default function ManageAccounts() {
                                 </p>
                             )}
 
-                            <div className="flex items-center justify-end gap-3 pt-2">
+                            <div className="flex gap-4 pt-4">
                                 <button
                                     type="button"
                                     onClick={closeEditor}
-                                    className="px-4 py-2 text-sm font-bold uppercase tracking-wide rounded-lg border border-gray-300 text-gray-700"
+                                    className="flex-1 bg-gray-400 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={isSaving}
-                                    className="px-4 py-2 text-sm font-black uppercase tracking-wide rounded-lg bg-[#091538] text-white disabled:opacity-60"
+                                    className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg disabled:opacity-60"
                                 >
                                     {isSaving ? 'Saving...' : 'Save Changes'}
                                 </button>

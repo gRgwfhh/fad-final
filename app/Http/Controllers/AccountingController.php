@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Helpers\EmailNotificationHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -98,6 +99,43 @@ class AccountingController extends Controller
 
                 Log::info('COAF document successfully recorded', ['document_id' => $document_id]);
 
+                $submitterEmployee = DB::table('employees')
+                    ->where('id', $userId)
+                    ->select('first_name', 'last_name', 'email')
+                    ->first();
+
+                $submitterName = $submitterEmployee
+                    ? trim(((string) $submitterEmployee->first_name) . ' ' . ((string) $submitterEmployee->last_name))
+                    : 'Employee';
+                $submitterEmail = $submitterEmployee->email ?? '';
+
+                $accountingHeads = DB::table('heads')
+                    ->whereRaw('LOWER(department) LIKE ?', ['%account%'])
+                    ->get(['id']);
+
+                foreach ($accountingHeads as $head) {
+                    DB::table('notifications')->insert([
+                        'recipient_role' => 'head',
+                        'recipient_id' => (int) $head->id,
+                        'type' => 'coaf_request',
+                        'title' => 'New COAF Request',
+                        'message' => 'A new COAF request has been submitted and is pending review.',
+                        'related_request_id' => $document_id,
+                        'is_read' => false,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+
+                    EmailNotificationHelper::sendHeadRequestNotification(
+                        (int) $head->id,
+                        $submitterName,
+                        'COAF Request',
+                        'Accounting',
+                        (int) $document_id,
+                        (string) $submitterEmail
+                    );
+                }
+
                 if (in_array($role, ['employee', 'head'], true) && $sessionUserId > 0) {
                     DB::table('notifications')->insert([
                         'recipient_role' => $role,
@@ -110,6 +148,14 @@ class AccountingController extends Controller
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]);
+
+                    EmailNotificationHelper::sendToRecipient(
+                        $role,
+                        $sessionUserId,
+                        'COAF Request Submitted',
+                        'Your COAF request has been submitted and is pending approval.',
+                        url($role === 'head' ? '/head_dashboard' : '/employee_dashboard')
+                    );
                 }
 
                 if ($request->expectsJson() || $request->wantsJson()) {
@@ -178,6 +224,43 @@ class AccountingController extends Controller
                     'conpca_document_id' => $conpcaDocumentId,
                 ]);
 
+                $submitterEmployee = DB::table('employees')
+                    ->where('id', $userId)
+                    ->select('first_name', 'last_name', 'email')
+                    ->first();
+
+                $submitterName = $submitterEmployee
+                    ? trim(((string) $submitterEmployee->first_name) . ' ' . ((string) $submitterEmployee->last_name))
+                    : 'Employee';
+                $submitterEmail = $submitterEmployee->email ?? '';
+
+                $accountingHeads = DB::table('heads')
+                    ->whereRaw('LOWER(department) LIKE ?', ['%account%'])
+                    ->get(['id']);
+
+                foreach ($accountingHeads as $head) {
+                    DB::table('notifications')->insert([
+                        'recipient_role' => 'head',
+                        'recipient_id' => (int) $head->id,
+                        'type' => 'conpca_request',
+                        'title' => 'New CONPCA Request',
+                        'message' => 'A new CONPCA request has been submitted and is pending review.',
+                        'related_request_id' => $conpcaDocumentId,
+                        'is_read' => false,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+
+                    EmailNotificationHelper::sendHeadRequestNotification(
+                        (int) $head->id,
+                        $submitterName,
+                        'CONPCA Request',
+                        'Accounting',
+                        (int) $conpcaDocumentId,
+                        (string) $submitterEmail
+                    );
+                }
+
                 if (in_array($role, ['employee', 'head'], true) && $sessionUserId > 0) {
                     DB::table('notifications')->insert([
                         'recipient_role' => $role,
@@ -190,6 +273,14 @@ class AccountingController extends Controller
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]);
+
+                    EmailNotificationHelper::sendToRecipient(
+                        $role,
+                        $sessionUserId,
+                        'CONPCA Request Submitted',
+                        'Your CONPCA request has been submitted and is pending approval.',
+                        url($role === 'head' ? '/head_dashboard' : '/employee_dashboard')
+                    );
                 }
 
                 if ($request->expectsJson() || $request->wantsJson()) {
@@ -314,18 +405,48 @@ class AccountingController extends Controller
                 ->where('id', $documentId)
                 ->update($updateData);
 
+            $approvalMessage = 'Your accounting document has been approved.';
+
             // Notify the requester
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $document->user_id,
                 'type' => 'accounting_approved',
                 'title' => 'Accounting Document Approved',
-                'message' => 'Your accounting document has been approved',
+                'message' => $approvalMessage,
                 'related_request_id' => $documentId,
                 'is_read' => false,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            EmailNotificationHelper::sendToRecipient(
+                'employee',
+                (int) $document->user_id,
+                'Accounting Document Approved',
+                $approvalMessage,
+                url('/employee_dashboard')
+            );
+
+            $submitterEmail = DB::table('employees')
+                ->where('id', $document->user_id)
+                ->value('email');
+
+            if (!empty($submitterEmail)) {
+                $linkedHeads = DB::table('heads')
+                    ->where('email', $submitterEmail)
+                    ->get(['id']);
+
+                foreach ($linkedHeads as $head) {
+                    EmailNotificationHelper::sendToRecipient(
+                        'head',
+                        (int) $head->id,
+                        'Accounting Document Approved',
+                        $approvalMessage,
+                        url('/head_dashboard')
+                    );
+                }
+            }
 
             if ($request->expectsJson()) {
                 return response()->json(['success' => true, 'message' => 'Document approved successfully!']);
@@ -408,18 +529,48 @@ class AccountingController extends Controller
                     'updated_at' => now(),
                 ]);
 
+            $rejectionMessage = 'Your accounting document has been rejected. Reason: ' . trim((string) $validated['reason']);
+
             // Notify the requester
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $document->user_id,
                 'type' => 'accounting_rejected',
                 'title' => 'Accounting Document Rejected',
-                'message' => 'Your accounting document has been rejected',
+                'message' => $rejectionMessage,
                 'related_request_id' => $documentId,
                 'is_read' => false,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            EmailNotificationHelper::sendToRecipient(
+                'employee',
+                (int) $document->user_id,
+                'Accounting Document Rejected',
+                $rejectionMessage,
+                url('/employee_dashboard')
+            );
+
+            $submitterEmail = DB::table('employees')
+                ->where('id', $document->user_id)
+                ->value('email');
+
+            if (!empty($submitterEmail)) {
+                $linkedHeads = DB::table('heads')
+                    ->where('email', $submitterEmail)
+                    ->get(['id']);
+
+                foreach ($linkedHeads as $head) {
+                    EmailNotificationHelper::sendToRecipient(
+                        'head',
+                        (int) $head->id,
+                        'Accounting Document Rejected',
+                        $rejectionMessage,
+                        url('/head_dashboard')
+                    );
+                }
+            }
 
             if ($request->expectsJson()) {
                 return response()->json(['success' => true, 'message' => 'Document rejected successfully!']);

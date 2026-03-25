@@ -9,6 +9,7 @@ const buildProfileState = (user) => ({
     suffix: user?.suffix ?? '',
     designation_id: user?.designation_id ?? '',
     contact: user?.contact ?? '',
+    place_of_birth: user?.place_of_birth ?? '',
     email: user?.email ?? '',
     profile_image: null,
 });
@@ -25,6 +26,7 @@ const resolveProfileImage = (profileImage) => {
 
 export default function Header({ user, role = 'head', accountLabel = 'Account', unreadNotifications = 0 }) {
     const isAdmin = role === 'admin';
+    const useHeadStyleNameLayout = role === 'head' || role === 'admin';
     const initialProfile = buildProfileState(user);
     const initialImageSrc = resolveProfileImage(user?.profile_image);
 
@@ -85,6 +87,7 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
         }
         if (!isAdmin) {
             fd.append('contact', form.contact || '');
+            fd.append('place_of_birth', form.place_of_birth || '');
         }
         fd.append('email', form.email);
         if (form.profile_image) fd.append('profile_image', form.profile_image);
@@ -118,6 +121,7 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                     suffix: form.suffix || '',
                     designation_id: form.designation_id,
                     contact: form.contact || '',
+                    place_of_birth: form.place_of_birth || '',
                     email: form.email,
                     profile_image: null,
                 };
@@ -590,7 +594,7 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                                     )}
                                 </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+                                <div className={useHeadStyleNameLayout ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4'}>
                                     <div>
                                         <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">First Name</label>
                                         <input type="text" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} disabled={!editMode} className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium" />
@@ -634,6 +638,19 @@ export default function Header({ user, role = 'head', accountLabel = 'Account', 
                                             type="text"
                                             value={form.contact}
                                             onChange={(e) => setForm({ ...form, contact: e.target.value })}
+                                            disabled={!editMode}
+                                            className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium"
+                                        />
+                                    </div>
+                                )}
+
+                                {!isAdmin && (
+                                    <div>
+                                        <label className="block text-xs font-black text-gray-700 mb-2 uppercase tracking-wide">Place of Birth</label>
+                                        <input
+                                            type="text"
+                                            value={form.place_of_birth}
+                                            onChange={(e) => setForm({ ...form, place_of_birth: e.target.value })}
                                             disabled={!editMode}
                                             className="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:border-[#091538] outline-none transition-colors disabled:bg-gray-100 font-medium"
                                         />

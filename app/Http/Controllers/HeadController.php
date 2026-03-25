@@ -30,6 +30,8 @@ class HeadController extends Controller
             'firstname' => $admin->firstname,
             'lastname' => $admin->lastname,
             'first_name' => $admin->firstname,
+            'middle_name' => $admin->middle_name ?? $admin->middlename ?? null,
+            'middlename' => $admin->middlename ?? $admin->middle_name ?? null,
             'last_name' => $admin->lastname,
             'email' => $admin->email,
         ];

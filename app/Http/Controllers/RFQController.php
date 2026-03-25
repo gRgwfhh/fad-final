@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Helpers\EmailNotificationHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 
 class RFQController extends Controller
@@ -25,6 +27,14 @@ class RFQController extends Controller
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+
+        EmailNotificationHelper::sendToRecipient(
+            'employee',
+            $employeeId,
+            $title,
+            $message,
+            url('/employee_dashboard')
+        );
 
         $submitterEmail = DB::table('employees')
             ->where('id', $employeeId)
@@ -50,6 +60,14 @@ class RFQController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            EmailNotificationHelper::sendToRecipient(
+                'head',
+                (int) $head->id,
+                $title,
+                $message,
+                url('/head/requests')
+            );
         }
     }
 
@@ -323,6 +341,15 @@ class RFQController extends Controller
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+
+                EmailNotificationHelper::sendHeadRequestNotification(
+                    (int) $head->head_id,
+                    trim(((string) $employeeRecord->first_name) . ' ' . ((string) $employeeRecord->last_name)),
+                    'Request for Quotation',
+                    (string) ($procurementRequest->department ?? 'Procurement'),
+                    (int) $rfqId,
+                    (string) ($employeeRecord->email ?? '')
+                );
             }
 
             DB::table('notifications')->insert([
@@ -337,6 +364,14 @@ class RFQController extends Controller
                 'updated_at' => now(),
             ]);
 
+            EmailNotificationHelper::sendToRecipient(
+                $role,
+                (int) $sessionUserId,
+                'RFQ Submitted',
+                "Your Request for Quotation ({$rfqNumber}) has been submitted and is pending review.",
+                url($role === 'head' ? '/head_dashboard' : '/employee_dashboard')
+            );
+
             return response()->json([
                 'success' => true,
                 'message' => 'RFQ submitted successfully',
@@ -344,7 +379,7 @@ class RFQController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            \Log::error('RFQ submission error: ' . $e->getMessage());
+            Log::error('RFQ submission error: ' . $e->getMessage());
             return response()->json(['success' => false, 'error' => 'An error occurred while submitting RFQ'], 500);
         }
     }
@@ -411,7 +446,7 @@ class RFQController extends Controller
             return response()->json(['success' => true, 'message' => 'RFQ approved successfully']);
 
         } catch (\Exception $e) {
-            \Log::error('RFQ approval error: ' . $e->getMessage());
+            Log::error('RFQ approval error: ' . $e->getMessage());
             return response()->json(['success' => false, 'error' => 'An error occurred'], 500);
         }
     }
@@ -484,7 +519,7 @@ class RFQController extends Controller
             return response()->json(['success' => true, 'message' => 'RFQ rejected successfully']);
 
         } catch (\Exception $e) {
-            \Log::error('RFQ rejection error: ' . $e->getMessage());
+            Log::error('RFQ rejection error: ' . $e->getMessage());
             return response()->json(['success' => false, 'error' => 'An error occurred'], 500);
         }
     }

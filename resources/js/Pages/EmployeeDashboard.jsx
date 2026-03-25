@@ -21,6 +21,38 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
     const [selectedRequest, setSelectedRequest] = useState(null);
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
     const [pdfLoading, setPdfLoading] = useState(false);
+
+    const getRfqStatusLabel = (statusValue) => {
+        const normalized = String(statusValue || '').trim().toLowerCase();
+        if (normalized === 'pending') return 'RFQ pending';
+        if (normalized === 'approved') return 'RFQ approved';
+        if (normalized === 'rejected') return 'RFQ rejected';
+        return 'RFQ already submitted';
+    };
+
+    const getRfqStatusClass = (statusValue) => {
+        const normalized = String(statusValue || '').trim().toLowerCase();
+        if (normalized === 'pending') return 'text-amber-700';
+        if (normalized === 'approved') return 'text-green-700';
+        if (normalized === 'rejected') return 'text-red-700';
+        return 'text-green-700';
+    };
+
+    const handleCreateRfqClick = (event, request) => {
+        event.stopPropagation();
+
+        const rfqStatus = String(request?.rfq_status || '').trim().toLowerCase();
+        const hasActiveRfq = Boolean(request?.has_submitted_rfq) && ['pending', 'approved'].includes(rfqStatus);
+
+        if (hasActiveRfq) {
+            const statusLabel = request?.rfq_status ? ` (${getRfqStatusLabel(request.rfq_status)})` : '';
+            setRfqSubmittedModalMessage(`You already submitted the RFQ for this approved request${statusLabel}.`);
+            return;
+        }
+
+        window.location.href = `/employee/rfq/create/${request.id}`;
+    };
+
     const handleApprovedCardClick = async (request) => {
         const isApprovedProcurement = (request?.form_type || '').toUpperCase() === 'PR';
 
@@ -35,7 +67,7 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
                 if (response.ok) {
                     const result = await response.json();
                     if (result?.has_submitted_rfq) {
-                        const statusLabel = result?.rfq_status ? ` (${result.rfq_status})` : '';
+                        const statusLabel = result?.rfq_status ? ` (${getRfqStatusLabel(result.rfq_status)})` : '';
                         const rfqNumberLabel = result?.rfq_number ? ` (${result.rfq_number})` : '';
                         setRfqSubmittedModalMessage(`You already submitted the RFQ${rfqNumberLabel} for this approved request${statusLabel}.`);
                     }
@@ -46,7 +78,7 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
         }
 
         if (request?.has_submitted_rfq) {
-            const statusLabel = request?.rfq_status ? ` (${request.rfq_status})` : '';
+            const statusLabel = request?.rfq_status ? ` (${getRfqStatusLabel(request.rfq_status)})` : '';
             setRfqSubmittedModalMessage(`You already submitted the RFQ for this approved request${statusLabel}.`);
         }
 
@@ -1290,9 +1322,20 @@ export default function EmployeeDashboard({ employee, status, submissionSuccess 
                                                             </p>
                                                         )}
                                                         {req.has_submitted_rfq && (
-                                                            <p className="text-xs font-semibold text-green-700 mt-1">
-                                                                RFQ already submitted{req.rfq_status ? ` (${req.rfq_status})` : ''}
+                                                            <p className={`text-xs font-semibold mt-1 ${getRfqStatusClass(req.rfq_status)}`}>
+                                                                {req.rfq_status ? getRfqStatusLabel(req.rfq_status) : 'RFQ already submitted'}
                                                             </p>
+                                                        )}
+                                                        {isApprovedPrRequest(req) && (
+                                                            <div className="mt-2">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(event) => handleCreateRfqClick(event, req)}
+                                                                    className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-md bg-[#091538] text-white hover:opacity-90 transition-opacity"
+                                                                >
+                                                                    Create RFQ
+                                                                </button>
+                                                            </div>
                                                         )}
                                                     </div>
                                                 ))

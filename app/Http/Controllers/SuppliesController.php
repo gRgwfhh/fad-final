@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Helpers\EmailNotificationHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
@@ -178,17 +179,47 @@ class SuppliesController extends Controller
                 ]);
 
             // Notify the requester
+            $rejectionMessage = 'Your RIS (Requisition and Issue Slip) has been rejected. Reason: ' . trim((string) $validated['reason']);
+
             DB::table('notifications')->insert([
                 'recipient_role' => 'employee',
                 'recipient_id' => $suppliesRequest->user_id,
                 'type' => 'supplies_rejected',
                 'title' => 'RIS Rejected',
-                'message' => 'Your RIS (Requisition and Issue Slip) has been rejected. Reason: ' . $validated['reason'],
+                'message' => $rejectionMessage,
                 'related_request_id' => $validated['request_id'],
                 'is_read' => false,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            EmailNotificationHelper::sendToRecipient(
+                'employee',
+                (int) $suppliesRequest->user_id,
+                'RIS Rejected',
+                $rejectionMessage,
+                url('/employee_dashboard')
+            );
+
+            $submitterEmail = DB::table('employees')
+                ->where('id', $suppliesRequest->user_id)
+                ->value('email');
+
+            if (!empty($submitterEmail)) {
+                $linkedHeads = DB::table('heads')
+                    ->where('email', $submitterEmail)
+                    ->get(['id']);
+
+                foreach ($linkedHeads as $head) {
+                    EmailNotificationHelper::sendToRecipient(
+                        'head',
+                        (int) $head->id,
+                        'RIS Rejected',
+                        $rejectionMessage,
+                        url('/head_dashboard')
+                    );
+                }
+            }
 
             if ($request->expectsJson()) {
                 return response()->json(['success' => true]);

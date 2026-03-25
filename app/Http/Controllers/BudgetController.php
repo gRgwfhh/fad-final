@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Helpers\EmailNotificationHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -61,6 +62,14 @@ class BudgetController extends Controller
             'updated_at' => now(),
         ]);
 
+        EmailNotificationHelper::sendToRecipient(
+            'employee',
+            $employeeId,
+            $title,
+            $message,
+            url('/employee_dashboard')
+        );
+
         // If this employee is a mirrored head account, notify that head account as well.
         $submitterEmail = DB::table('employees')
             ->where('id', $employeeId)
@@ -86,6 +95,14 @@ class BudgetController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            EmailNotificationHelper::sendToRecipient(
+                'head',
+                (int) $head->id,
+                $title,
+                $message,
+                url('/head/requests')
+            );
         }
     }
 
@@ -207,6 +224,16 @@ class BudgetController extends Controller
 
             $request_id = DB::table('budget_requests')->insertGetId($insertData);
 
+            $submitterEmployee = DB::table('employees')
+                ->where('id', $userId)
+                ->select('first_name', 'last_name', 'email')
+                ->first();
+
+            $submitterName = $submitterEmployee
+                ? trim(((string) $submitterEmployee->first_name) . ' ' . ((string) $submitterEmployee->last_name))
+                : 'Employee';
+            $submitterEmail = $submitterEmployee->email ?? '';
+
             // Create notification for Budget Heads
             $budgetHeads = DB::table('heads')
                 ->whereRaw('LOWER(department) IN (?, ?)', ['budget', 'budgeting'])
@@ -224,6 +251,15 @@ class BudgetController extends Controller
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+
+                EmailNotificationHelper::sendHeadRequestNotification(
+                    (int) $head->id,
+                    $submitterName,
+                    'PCV Request',
+                    (string) ($validated['department'] ?? 'Budget'),
+                    (int) $request_id,
+                    (string) $submitterEmail
+                );
             }
 
             if (in_array($role, ['employee', 'head'], true) && $sessionUserId > 0) {
@@ -238,6 +274,14 @@ class BudgetController extends Controller
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+
+                EmailNotificationHelper::sendToRecipient(
+                    $role,
+                    $sessionUserId,
+                    'Budget Request Submitted',
+                    'Your PCV request has been submitted and is pending approval.',
+                    url($role === 'head' ? '/head_dashboard' : '/employee_dashboard')
+                );
             }
 
             return redirect()->back()->with('success', 'PCV submitted successfully! A request code will be assigned once approved by the Budget Head.');

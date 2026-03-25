@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Mail;
 use App\Helpers\AuditLogger;
+use App\Helpers\EmailNotificationHelper;
 use App\Events\NotificationSent;
 use App\Events\RequestUpdated;
+use App\Mail\NewRequestNotification;
 
 class RequestController extends Controller
 {
@@ -28,6 +31,14 @@ class RequestController extends Controller
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+
+        EmailNotificationHelper::sendToRecipient(
+            'employee',
+            $employeeId,
+            $title,
+            $message,
+            url('/employee_dashboard')
+        );
 
         $submitterEmail = DB::table('employees')
             ->where('id', $employeeId)
@@ -53,6 +64,14 @@ class RequestController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            EmailNotificationHelper::sendToRecipient(
+                'head',
+                (int) $head->id,
+                $title,
+                $message,
+                url('/head/requests')
+            );
         }
     }
 
@@ -241,7 +260,7 @@ class RequestController extends Controller
                 (int) $req->employee_id,
                 'request_rejected',
                 'Human Resources Request Declined',
-                'Your human resources request has been declined. Reason: ' . substr($validated['reason'], 0, 100) . '...',
+                'Your human resources request has been declined. Reason: ' . trim((string) $validated['reason']),
                 (int) $req->id
             );
 
@@ -457,6 +476,25 @@ class RequestController extends Controller
                     'updated_at' => now(),
                 ]);
 
+                // Fetch the assigned head's details
+                $assignedHead = DB::table('heads')->where('id', $assignedToId)->first();
+                if ($assignedHead && !empty($assignedHead->email)) {
+                    // Send email notification to the head
+                    try {
+                        Mail::to($assignedHead->email)->queue(new NewRequestNotification(
+                            headName: $assignedHead->first_name,
+                            employeeName: $employeeName,
+                            requestType: $validated['form_type'] ?? 'Request',
+                            department: $department,
+                            requestId: $requestId,
+                            employeeEmail: $submitterEmail ?? 'N/A',
+                        ));
+                    } catch (\Exception $e) {
+                        // Log email sending error but don't fail the request submission
+                        AuditLogger::log('system', 'System', 'Email Send Failed', 'system@local', "Failed to send email notification for request #{$requestId} to {$assignedHead->email}: {$e->getMessage()}");
+                    }
+                }
+
                 // Broadcast notification event
                 $notification = DB::table('notifications')->where('id', $notificationId)->first();
                 // event(new NotificationSent($notification, 'head', $assignedToId));
@@ -474,6 +512,15 @@ class RequestController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            EmailNotificationHelper::sendToRecipient(
+                $submitterRole,
+                $submitterId,
+                $requestLabel . ' Submitted',
+                'Your ' . strtolower($requestLabel) . ' has been submitted and is pending approval.',
+                url($submitterRole === 'head' ? '/head_dashboard' : '/employee_dashboard')
+            );
+
             // Broadcast notification event to employee
             $employeeNotification = DB::table('notifications')->where('id', $employeeNotificationId)->first();
             event(new NotificationSent($employeeNotification, $submitterRole, $submitterId));

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Helpers\EmailNotificationHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class ProcurementController extends Controller
 {
@@ -24,6 +26,14 @@ class ProcurementController extends Controller
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+
+        EmailNotificationHelper::sendToRecipient(
+            'employee',
+            $employeeId,
+            $title,
+            $message,
+            url('/employee_dashboard')
+        );
 
         $submitterEmail = DB::table('employees')
             ->where('id', $employeeId)
@@ -49,6 +59,14 @@ class ProcurementController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            EmailNotificationHelper::sendToRecipient(
+                'head',
+                (int) $head->id,
+                $title,
+                $message,
+                url('/head/requests')
+            );
         }
     }
 
@@ -203,6 +221,16 @@ class ProcurementController extends Controller
                 'updated_at' => now(),
             ]);
 
+            $submitterEmployee = DB::table('employees')
+                ->where('id', $employeeId)
+                ->select('first_name', 'last_name', 'email')
+                ->first();
+
+            $submitterName = $submitterEmployee
+                ? trim(((string) $submitterEmployee->first_name) . ' ' . ((string) $submitterEmployee->last_name))
+                : 'Employee';
+            $submitterEmail = $submitterEmployee->email ?? '';
+
             // Notify all procurement and supplies heads
             foreach ($allHeads as $head) {
                 DB::table('notifications')->insert([
@@ -216,6 +244,15 @@ class ProcurementController extends Controller
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+
+                EmailNotificationHelper::sendHeadRequestNotification(
+                    (int) $head->id,
+                    $submitterName,
+                    'Purchase Request',
+                    (string) ($validated['department'] ?? 'Procurement'),
+                    (int) $requestId,
+                    (string) $submitterEmail
+                );
             }
 
             if (in_array($submitterRole, ['employee', 'head'], true) && $submitterId > 0) {
@@ -230,6 +267,14 @@ class ProcurementController extends Controller
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+
+                EmailNotificationHelper::sendToRecipient(
+                    $submitterRole,
+                    $submitterId,
+                    'Procurement Request Submitted',
+                    'Your purchase request has been submitted and is pending review.',
+                    url($submitterRole === 'head' ? '/head_dashboard' : '/employee_dashboard')
+                );
             }
 
             return response()->json(['success' => true, 'message' => 'Procurement request submitted successfully']);
@@ -247,7 +292,7 @@ class ProcurementController extends Controller
             $role = $request->session()->get('role');
             $userId = $request->session()->get('user_id');
             
-            \Log::info('Approve request attempt', ['role' => $role, 'userId' => $userId, 'body' => $request->all()]);
+            Log::info('Approve request attempt', ['role' => $role, 'userId' => $userId, 'body' => $request->all()]);
             
             if (!in_array($role, ['admin', 'head'])) {
                 return response()->json(['error' => 'Unauthorized - only admins and heads can approve'], 403);
@@ -257,12 +302,12 @@ class ProcurementController extends Controller
                 'request_id' => 'required|integer',
             ]);
 
-            \Log::info('Request validation passed', ['request_id' => $validated['request_id']]);
+            Log::info('Request validation passed', ['request_id' => $validated['request_id']]);
 
             $procurementRequest = DB::table('procurement_requests')->where('id', $validated['request_id'])->first();
 
             if (!$procurementRequest) {
-                \Log::warning('Procurement request not found', ['request_id' => $validated['request_id']]);
+                Log::warning('Procurement request not found', ['request_id' => $validated['request_id']]);
                 return response()->json(['error' => 'Request not found'], 404);
             }
 
@@ -279,7 +324,7 @@ class ProcurementController extends Controller
                 }
             }
 
-            \Log::info('Found procurement request', ['request' => $procurementRequest]);
+            Log::info('Found procurement request', ['request' => $procurementRequest]);
 
             // Get the head who approved this
             $head = DB::table('heads')->where('id', $userId)->first();
@@ -308,7 +353,7 @@ class ProcurementController extends Controller
                 }
 
                 $prNumber = $prefix . str_pad((string) $nextSequence, 3, '0', STR_PAD_LEFT);
-                \Log::info('Generated new PR number', ['prNumber' => $prNumber]);
+                Log::info('Generated new PR number', ['prNumber' => $prNumber]);
             }
 
             // Update the form_data to include approvedBy information
@@ -331,7 +376,7 @@ class ProcurementController extends Controller
                     'updated_at' => now(),
                 ]);
 
-            \Log::info('Update result', ['updateResult' => $updateResult, 'request_id' => $validated['request_id']]);
+            Log::info('Update result', ['updateResult' => $updateResult, 'request_id' => $validated['request_id']]);
 
             // Notify submitter about approval (employee + linked head account if head-submitted)
             if ($procurementRequest && $procurementRequest->employee_id) {
@@ -346,10 +391,10 @@ class ProcurementController extends Controller
 
             return response()->json(['success' => true, 'message' => 'Procurement request approved successfully', 'pr_number' => $prNumber]);
         } catch (\Illuminate\Validation\ValidationException $e) {
-            \Log::error('Validation error in approve', ['errors' => $e->errors()]);
+            Log::error('Validation error in approve', ['errors' => $e->errors()]);
             return response()->json(['error' => 'Invalid request ID', 'details' => $e->errors()], 422);
         } catch (\Exception $e) {
-            \Log::error('Exception in approve', ['message' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+            Log::error('Exception in approve', ['message' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
             return response()->json(['error' => 'Error updating request: ' . $e->getMessage()], 500);
         }
     }
