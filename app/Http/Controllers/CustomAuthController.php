@@ -3023,6 +3023,72 @@ class CustomAuthController extends Controller
         ]);
     }
 
+    public function deleteManagedAccount(Request $request, string $accountType, int $accountId)
+    {
+        if ($request->session()->get('role') !== 'admin') {
+            return response()->json(['error' => 'Unauthorized'], 403);
+        }
+
+        $normalizedType = strtolower($accountType);
+        if (!in_array($normalizedType, ['head', 'employee'], true)) {
+            return response()->json(['error' => 'Invalid account type'], 422);
+        }
+
+        $table = $normalizedType === 'head' ? 'heads' : 'employees';
+        $account = DB::table($table)->where('id', $accountId)->first();
+
+        if (!$account) {
+            return response()->json(['error' => 'Account not found'], 404);
+        }
+
+        // Delete related records in correct order to respect foreign key constraints
+        if ($normalizedType === 'employee') {
+            // Get all procurement requests for this employee
+            $procurementRequests = DB::table('procurement_requests')
+                ->where('employee_id', $accountId)
+                ->pluck('id');
+
+            if ($procurementRequests->count() > 0) {
+                // 1. Delete RFQ records that reference these procurement requests
+                if (Schema::hasTable('rfq')) {
+                    DB::table('rfq')
+                        ->whereIn('procurement_request_id', $procurementRequests)
+                        ->delete();
+                }
+
+                // 2. Delete RFO procurement requests if the table exists
+                if (Schema::hasTable('rfo_procurement_requests')) {
+                    DB::table('rfo_procurement_requests')
+                        ->whereIn('procurement_request_id', $procurementRequests)
+                        ->delete();
+                }
+            }
+
+            // 3. Delete procurement requests for this employee
+            if (Schema::hasTable('procurement_requests')) {
+                DB::table('procurement_requests')
+                    ->where('employee_id', $accountId)
+                    ->delete();
+            }
+        }
+
+        // 4. Delete the account
+        DB::table($table)->where('id', $accountId)->delete();
+
+        // Log the action
+        $adminId = $request->session()->get('user_id');
+        $admin = DB::table('admins')->where('id', $adminId)->first();
+        $adminName = $admin ? "{$admin->firstname} {$admin->lastname}" : 'Admin';
+
+        AuditLogger::log('admin', $adminName, 'Delete Account', $account->email ?? 'Unknown');
+
+        return response()->json([
+            'success' => true,
+            'message' => ucfirst($normalizedType) . ' account deleted successfully.',
+        ]);
+    }
+
+
     // Render manage designations page
     public function manageDesignations(Request $request)
     {

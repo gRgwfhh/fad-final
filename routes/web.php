@@ -86,6 +86,7 @@ Route::get('/admin/dashboard', [CustomAuthController::class, 'adminDashboard'])-
 Route::post('/admin/profile/update', [CustomAuthController::class, 'updateAdminProfile'])->name('admin.profile.update');
 Route::get('/admin/manage-accounts', [CustomAuthController::class, 'manageAccounts'])->name('admin.manage-accounts');
 Route::put('/admin/manage-accounts/{accountType}/{accountId}', [CustomAuthController::class, 'updateManagedAccount'])->name('admin.manage-accounts.update');
+Route::delete('/admin/manage-accounts/{accountType}/{accountId}', [CustomAuthController::class, 'deleteManagedAccount'])->name('admin.manage-accounts.destroy');
 Route::get('/admin/audit-logs', [CustomAuthController::class, 'auditLogs'])->name('admin.audit-logs');
 Route::get('/admin/reset-password', [AdminController::class, 'showResetPassword'])->name('admin.password.reset');
 Route::post('/admin/reset-password', [AdminController::class, 'resetPassword'])->name('admin.password.reset.post');

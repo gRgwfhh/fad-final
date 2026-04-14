@@ -12,6 +12,8 @@ export default function ManageAccounts() {
     const [isSaving, setIsSaving] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
     const [errors, setErrors] = useState({});
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [form, setForm] = useState({
         first_name: '',
         middle_name: '',
@@ -71,6 +73,55 @@ export default function ManageAccounts() {
     };
 
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+
+    const handleDelete = () => {
+        if (!selectedAccount) return;
+        setShowDeleteConfirm(true);
+    };
+
+    const confirmDelete = async () => {
+        if (!selectedAccount) return;
+
+        setShowDeleteConfirm(false);
+        setIsDeleting(true);
+        setSaveMessage('');
+        setErrors({});
+
+        try {
+            const res = await fetch(`/admin/manage-accounts/${selectedAccount.type}/${selectedAccount.id}`, {
+                method: 'DELETE',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrfToken || '',
+                },
+            });
+
+            const data = await res.json();
+
+            if (!res.ok) {
+                setSaveMessage(data?.message || data?.error || 'Unable to delete account.');
+                return;
+            }
+
+            if (selectedAccount.type === 'head') {
+                setHeadsState((prev) => prev.filter((row) => row.id !== selectedAccount.id));
+            } else {
+                setEmployeesState((prev) => prev.filter((row) => row.id !== selectedAccount.id));
+            }
+
+            closeEditor();
+            setSaveMessage(data?.message || 'Account deleted successfully.');
+        } catch (error) {
+            setSaveMessage('Something went wrong while deleting the account.');
+        } finally {
+            setIsDeleting(false);
+        }
+    };
+
+    const cancelDelete = () => {
+        setShowDeleteConfirm(false);
+    };
 
     const handleSave = async (e) => {
         e.preventDefault();
@@ -229,9 +280,9 @@ export default function ManageAccounts() {
                 <section className="max-w-6xl mx-auto">
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                         {accounts.length > 0 ? (
-                            accounts.map((account, index) => (
+                            accounts.map((account) => (
                                 <div
-                                    key={account.id || index}
+                                    key={`${account.type}-${account.id}`}
                                     className="bg-white rounded-3xl shadow-2xl overflow-hidden hover:shadow-3xl transition-shadow cursor-pointer"
                                 >
                                     {/* Profile Image Area */}
@@ -435,14 +486,54 @@ export default function ManageAccounts() {
                                     Cancel
                                 </button>
                                 <button
+                                    type="button"
+                                    onClick={handleDelete}
+                                    disabled={isDeleting || isSaving}
+                                    className="flex-1 bg-red-600 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg disabled:opacity-60"
+                                >
+                                    {isDeleting ? 'Deleting...' : 'Delete Account'}
+                                </button>
+                                <button
                                     type="submit"
-                                    disabled={isSaving}
+                                    disabled={isSaving || isDeleting}
                                     className="flex-1 bg-green-600 text-white font-black py-3 rounded-lg hover:opacity-90 transition-opacity uppercase tracking-wide shadow-lg disabled:opacity-60"
                                 >
                                     {isSaving ? 'Saving...' : 'Save Changes'}
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {showDeleteConfirm && selectedAccount && (
+                <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full">
+                        <div className="mb-6">
+                            <h2 className="text-2xl font-black text-[#091538] uppercase tracking-widest mb-4">Delete Account</h2>
+                            <p className="text-gray-700 font-semibold text-sm leading-relaxed">
+                                Are you sure you want to delete the account for <span className="font-black text-[#091538]">{selectedAccount.first_name} {selectedAccount.last_name}</span>? This action cannot be undone.
+                            </p>
+                        </div>
+
+                        <div className="flex gap-4">
+                            <button
+                                type="button"
+                                onClick={cancelDelete}
+                                disabled={isDeleting}
+                                className="flex-1 bg-gray-400 text-white font-bold py-3 rounded-lg hover:bg-gray-500 transition-colors uppercase tracking-wide disabled:opacity-60"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                onClick={confirmDelete}
+                                disabled={isDeleting}
+                                className="flex-1 bg-red-600 text-white font-bold py-3 rounded-lg hover:bg-red-700 transition-colors uppercase tracking-wide shadow-lg disabled:opacity-60"
+                            >
+                                {isDeleting ? 'Deleting...' : 'Delete'}
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

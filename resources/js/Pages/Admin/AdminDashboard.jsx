@@ -9,7 +9,11 @@ export default function AdminDashboard() {
     const [showRegisterModal, setShowRegisterModal] = useState(false);
     const [showDesignationsModal, setShowDesignationsModal] = useState(false);
     const [showAddDesignationModal, setShowAddDesignationModal] = useState(false);
+    const [showEditDesignationModal, setShowEditDesignationModal] = useState(false);
+    const [showDeleteDesignationConfirm, setShowDeleteDesignationConfirm] = useState(false);
     const [designations, setDesignations] = useState([]);
+    const [editingDesignation, setEditingDesignation] = useState(null);
+    const [deletingDesignation, setDeletingDesignation] = useState(null);
     const [newDesignationName, setNewDesignationName] = useState('');
     const [newDesignationDesc, setNewDesignationDesc] = useState('');
     const [designationLoading, setDesignationLoading] = useState(false);
@@ -17,7 +21,11 @@ export default function AdminDashboard() {
     const [designationError, setDesignationError] = useState('');
     const [showOfficesModal, setShowOfficesModal] = useState(false);
     const [showAddOfficeModal, setShowAddOfficeModal] = useState(false);
+    const [showEditOfficeModal, setShowEditOfficeModal] = useState(false);
+    const [showDeleteOfficeConfirm, setShowDeleteOfficeConfirm] = useState(false);
     const [offices, setOffices] = useState([]);
+    const [editingOffice, setEditingOffice] = useState(null);
+    const [deletingOffice, setDeletingOffice] = useState(null);
     const [newOfficeName, setNewOfficeName] = useState('');
     const [newOfficeDescription, setNewOfficeDescription] = useState('');
     const [officeLoading, setOfficeLoading] = useState(false);
@@ -108,6 +116,18 @@ export default function AdminDashboard() {
                 if (showAddDesignationModal) {
                     setShowAddDesignationModal(false);
                 }
+                if (showEditDesignationModal) {
+                    setShowEditDesignationModal(false);
+                }
+                if (showDeleteDesignationConfirm) {
+                    setShowDeleteDesignationConfirm(false);
+                }
+                if (showEditOfficeModal) {
+                    setShowEditOfficeModal(false);
+                }
+                if (showDeleteOfficeConfirm) {
+                    setShowDeleteOfficeConfirm(false);
+                }
                 if (showOfficesModal) {
                     setShowOfficesModal(false);
                 }
@@ -118,7 +138,7 @@ export default function AdminDashboard() {
         };
         window.addEventListener('keydown', handleEscapeKey);
         return () => window.removeEventListener('keydown', handleEscapeKey);
-    }, [showRegisterModal, showDesignationsModal, showAddDesignationModal, showOfficesModal, showAddOfficeModal, designations.length, offices.length]);
+    }, [showRegisterModal, showDesignationsModal, showAddDesignationModal, showEditDesignationModal, showDeleteDesignationConfirm, showOfficesModal, showAddOfficeModal, showEditOfficeModal, showDeleteOfficeConfirm, designations.length, offices.length]);
 
     const handleAddDesignation = async (e) => {
         e.preventDefault();
@@ -167,8 +187,20 @@ export default function AdminDashboard() {
         }
     };
 
-    const handleDeleteDesignation = async (designationId) => {
-        if (!confirm('Are you sure you want to delete this designation?')) {
+    const handleEditDesignation = (designation) => {
+        setEditingDesignation(designation);
+        setNewDesignationName(designation.name);
+        setNewDesignationDesc(designation.description || '');
+        setDesignationError('');
+        setDesignationSuccess('');
+        setShowEditDesignationModal(true);
+    };
+
+    const handleSaveDesignation = async (e) => {
+        e.preventDefault();
+        
+        if (!newDesignationName.trim()) {
+            setDesignationError('Designation name is required');
             return;
         }
 
@@ -177,7 +209,56 @@ export default function AdminDashboard() {
         setDesignationSuccess('');
 
         try {
-            const response = await fetch(`/api/designations/${designationId}`, {
+            const response = await fetch(`/api/designations/${editingDesignation.id}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
+                },
+                body: JSON.stringify({
+                    name: newDesignationName,
+                    description: newDesignationDesc,
+                }),
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                setDesignationSuccess('Designation updated successfully');
+                setShowEditDesignationModal(false);
+                setNewDesignationName('');
+                setNewDesignationDesc('');
+                setEditingDesignation(null);
+                const listResponse = await fetch('/api/designations/list');
+                const listData = await listResponse.json();
+                setDesignations(listData);
+                setTimeout(() => setDesignationSuccess(''), 3000);
+            } else {
+                setDesignationError(data.message || 'Failed to update designation');
+            }
+        } catch (error) {
+            setDesignationError('Error updating designation');
+            console.error('Error:', error);
+        } finally {
+            setDesignationLoading(false);
+        }
+    };
+
+    const handleDeleteDesignation = (designation) => {
+        setDeletingDesignation(designation);
+        setShowDeleteDesignationConfirm(true);
+    };
+
+    const confirmDeleteDesignation = async () => {
+        if (!deletingDesignation) return;
+
+        setShowDeleteDesignationConfirm(false);
+        setDesignationLoading(true);
+        setDesignationError('');
+        setDesignationSuccess('');
+
+        try {
+            const response = await fetch(`/api/designations/${deletingDesignation.id}`, {
                 method: 'DELETE',
                 headers: {
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
@@ -191,6 +272,7 @@ export default function AdminDashboard() {
                 const listResponse = await fetch('/api/designations/list');
                 const listData = await listResponse.json();
                 setDesignations(listData);
+                setDeletingDesignation(null);
                 setTimeout(() => setDesignationSuccess(''), 3000);
             } else {
                 setDesignationError(data.message || 'Failed to delete designation');
@@ -201,6 +283,11 @@ export default function AdminDashboard() {
         } finally {
             setDesignationLoading(false);
         }
+    };
+
+    const cancelDeleteDesignation = () => {
+        setShowDeleteDesignationConfirm(false);
+        setDeletingDesignation(null);
     };
 
     const handleAddOffice = async (e) => {
@@ -250,8 +337,20 @@ export default function AdminDashboard() {
         }
     };
 
-    const handleDeleteOffice = async (officeId) => {
-        if (!confirm('Are you sure you want to delete this office?')) {
+    const handleEditOffice = (office) => {
+        setEditingOffice(office);
+        setNewOfficeName(office.name);
+        setNewOfficeDescription(office.description || '');
+        setOfficeError('');
+        setOfficeSuccess('');
+        setShowEditOfficeModal(true);
+    };
+
+    const handleSaveOffice = async (e) => {
+        e.preventDefault();
+        
+        if (!newOfficeName.trim()) {
+            setOfficeError('Office name is required');
             return;
         }
 
@@ -260,7 +359,56 @@ export default function AdminDashboard() {
         setOfficeSuccess('');
 
         try {
-            const response = await fetch(`/api/offices/${officeId}`, {
+            const response = await fetch(`/api/offices/${editingOffice.id}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
+                },
+                body: JSON.stringify({
+                    name: newOfficeName,
+                    description: newOfficeDescription,
+                }),
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                setOfficeSuccess('Office updated successfully');
+                setShowEditOfficeModal(false);
+                setNewOfficeName('');
+                setNewOfficeDescription('');
+                setEditingOffice(null);
+                const listResponse = await fetch('/api/offices');
+                const listData = await listResponse.json();
+                setOffices(listData);
+                setTimeout(() => setOfficeSuccess(''), 3000);
+            } else {
+                setOfficeError(data.message || 'Failed to update office');
+            }
+        } catch (error) {
+            setOfficeError('Error updating office');
+            console.error('Error:', error);
+        } finally {
+            setOfficeLoading(false);
+        }
+    };
+
+    const handleDeleteOffice = (office) => {
+        setDeletingOffice(office);
+        setShowDeleteOfficeConfirm(true);
+    };
+
+    const confirmDeleteOffice = async () => {
+        if (!deletingOffice) return;
+
+        setShowDeleteOfficeConfirm(false);
+        setOfficeLoading(true);
+        setOfficeError('');
+        setOfficeSuccess('');
+
+        try {
+            const response = await fetch(`/api/offices/${deletingOffice.id}`, {
                 method: 'DELETE',
                 headers: {
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
@@ -274,6 +422,7 @@ export default function AdminDashboard() {
                 const listResponse = await fetch('/api/offices');
                 const listData = await listResponse.json();
                 setOffices(listData);
+                setDeletingOffice(null);
                 setTimeout(() => setOfficeSuccess(''), 3000);
             } else {
                 setOfficeError(data.message || 'Failed to delete office');
@@ -284,6 +433,11 @@ export default function AdminDashboard() {
         } finally {
             setOfficeLoading(false);
         }
+    };
+
+    const cancelDeleteOffice = () => {
+        setShowDeleteOfficeConfirm(false);
+        setDeletingOffice(null);
     };
     
     // Pagination state for all tables
@@ -602,7 +756,7 @@ export default function AdminDashboard() {
                                     <button onClick={() => setShowRegisterModal(true)} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
                                     Register Account
                                 </button>
-                                    <Link href="/admin/manage-accounts" className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
+                                    <Link href="/admin/manage-accounts" className="bg-[#091538] text-white rounded-xl px-5 py-3 font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition flex items-center justify-center">
                                     Accounts
                                 </Link>
                                     <button onClick={() => { setShowDesignationsModal(true); setShowOfficesModal(false); setActiveTab(null); }} className="bg-[#091538] text-white rounded-xl px-5 py-3 text-center font-bold uppercase tracking-widest text-xs hover:bg-[#060a1f] transition">
@@ -703,9 +857,16 @@ export default function AdminDashboard() {
                                             <tr key={designation.id} className="border-b border-gray-200 hover:bg-gray-50">
                                                 <td className="px-4 py-3 text-sm text-gray-700 font-semibold">{designation.name}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-600">{designation.description || '-'}</td>
-                                                <td className="px-4 py-3 text-sm">
+                                                <td className="px-4 py-3 text-sm flex gap-3">
                                                     <button
-                                                        onClick={() => handleDeleteDesignation(designation.id)}
+                                                        onClick={() => handleEditDesignation(designation)}
+                                                        disabled={designationLoading}
+                                                        className="text-blue-500 hover:text-blue-700 font-bold transition disabled:opacity-50"
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleDeleteDesignation(designation)}
                                                         disabled={designationLoading}
                                                         className="text-red-500 hover:text-red-700 font-bold transition disabled:opacity-50"
                                                     >
@@ -776,7 +937,14 @@ export default function AdminDashboard() {
                                                 <td className="px-4 py-3 text-sm text-gray-600">{office.description || '-'}</td>
                                                 <td className="px-4 py-3 text-sm">
                                                     <button
-                                                        onClick={() => handleDeleteOffice(office.id)}
+                                                        onClick={() => handleEditOffice(office)}
+                                                        disabled={officeLoading}
+                                                        className="text-blue-500 hover:text-blue-700 font-bold transition disabled:opacity-50"
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleDeleteOffice(office)}
                                                         disabled={officeLoading}
                                                         className="text-red-500 hover:text-red-700 font-bold transition disabled:opacity-50"
                                                     >
@@ -985,7 +1153,205 @@ export default function AdminDashboard() {
                     </div>
                 )}
 
+                {/* Delete Designation Confirmation Modal */}
+                {showDeleteDesignationConfirm && deletingDesignation && (
+                    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full">
+                            <div className="mb-6">
+                                <h2 className="text-2xl font-black text-[#091538] uppercase tracking-widest mb-4">Delete Designation</h2>
+                                <p className="text-gray-700 font-semibold text-sm leading-relaxed">
+                                    Are you sure you want to delete <span className="font-black text-[#091538]">{deletingDesignation.name}</span>? This action cannot be undone.
+                                </p>
+                            </div>
+
+                            <div className="flex gap-4">
+                                <button
+                                    type="button"
+                                    onClick={cancelDeleteDesignation}
+                                    disabled={designationLoading}
+                                    className="flex-1 bg-gray-400 text-white font-bold py-3 rounded-lg hover:bg-gray-500 transition-colors uppercase tracking-wide disabled:opacity-60"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={confirmDeleteDesignation}
+                                    disabled={designationLoading}
+                                    className="flex-1 bg-red-600 text-white font-bold py-3 rounded-lg hover:bg-red-700 transition-colors uppercase tracking-wide shadow-lg disabled:opacity-60"
+                                >
+                                    {designationLoading ? 'Deleting...' : 'Delete'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* Edit Designation Modal */}
+                {showEditDesignationModal && editingDesignation && (
+                    <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+                        <div className="bg-white p-8 rounded-2xl shadow-2xl max-w-2xl w-full">
+                            <div className="flex justify-between items-center mb-6">
+                                <h2 className="text-2xl font-black text-[#091538] uppercase">Edit Designation</h2>
+                                <button 
+                                    onClick={() => setShowEditDesignationModal(false)}
+                                    className="text-gray-400 hover:text-red-500 text-2xl font-bold transition"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+
+                            {designationSuccess && (
+                                <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {designationSuccess}
+                                </div>
+                            )}
+
+                            {designationError && (
+                                <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {designationError}
+                                </div>
+                            )}
+
+                            <form onSubmit={handleSaveDesignation} className="space-y-4">
+                                <input 
+                                    type="text" 
+                                    placeholder="Designation Name" 
+                                    value={newDesignationName}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setNewDesignationName(e.target.value)} 
+                                    autoFocus
+                                />
+
+                                <textarea 
+                                    placeholder="Description (optional)" 
+                                    value={newDesignationDesc}
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538] resize-none" 
+                                    rows="3"
+                                    onChange={e => setNewDesignationDesc(e.target.value)} 
+                                />
+
+                                <div className="flex gap-4 pt-4">
+                                    <button 
+                                        type="submit" 
+                                        disabled={designationLoading}
+                                        className="flex-1 bg-[#091538] text-white font-bold px-6 py-3 rounded-xl hover:bg-[#060a1f] transition uppercase disabled:opacity-50"
+                                    >
+                                        {designationLoading ? 'Saving...' : 'Save Changes'}
+                                    </button>
+                                    <button 
+                                        type="button" 
+                                        onClick={() => setShowEditDesignationModal(false)}
+                                        className="flex-1 bg-gray-300 text-gray-700 font-bold px-6 py-3 rounded-xl hover:bg-gray-400 transition uppercase"
+                                    >
+                                        Cancel
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                )}
+
                 {/* Add New Office Modal */}
+                {/* Delete Office Confirmation Modal */}
+                {showDeleteOfficeConfirm && deletingOffice && (
+                    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full">
+                            <div className="mb-6">
+                                <h2 className="text-2xl font-black text-[#091538] uppercase tracking-widest mb-4">Delete Office</h2>
+                                <p className="text-gray-700 font-semibold text-sm leading-relaxed">
+                                    Are you sure you want to delete <span className="font-black text-[#091538]">{deletingOffice.name}</span>? This action cannot be undone.
+                                </p>
+                            </div>
+
+                            <div className="flex gap-4">
+                                <button
+                                    type="button"
+                                    onClick={cancelDeleteOffice}
+                                    disabled={officeLoading}
+                                    className="flex-1 bg-gray-400 text-white font-bold py-3 rounded-lg hover:bg-gray-500 transition-colors uppercase tracking-wide disabled:opacity-60"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={confirmDeleteOffice}
+                                    disabled={officeLoading}
+                                    className="flex-1 bg-red-600 text-white font-bold py-3 rounded-lg hover:bg-red-700 transition-colors uppercase tracking-wide shadow-lg disabled:opacity-60"
+                                >
+                                    {officeLoading ? 'Deleting...' : 'Delete'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* Edit Office Modal */}
+                {showEditOfficeModal && editingOffice && (
+                    <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+                        <div className="bg-white p-8 rounded-2xl shadow-2xl max-w-2xl w-full">
+                            <div className="flex justify-between items-center mb-6">
+                                <h2 className="text-2xl font-black text-[#091538] uppercase">Edit Office</h2>
+                                <button 
+                                    onClick={() => setShowEditOfficeModal(false)}
+                                    className="text-gray-400 hover:text-red-500 text-2xl font-bold transition"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+
+                            {officeSuccess && (
+                                <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {officeSuccess}
+                                </div>
+                            )}
+
+                            {officeError && (
+                                <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded mb-4 text-sm">
+                                    {officeError}
+                                </div>
+                            )}
+
+                            <form onSubmit={handleSaveOffice} className="space-y-4">
+                                <input 
+                                    type="text" 
+                                    placeholder="Office Name" 
+                                    value={newOfficeName}
+                                    required
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538]" 
+                                    onChange={e => setNewOfficeName(e.target.value)} 
+                                    autoFocus
+                                />
+
+                                <textarea 
+                                    placeholder="Description (optional)" 
+                                    value={newOfficeDescription}
+                                    className="w-full p-4 rounded-lg bg-[#f1f3f6] outline-none focus:ring-2 focus:ring-[#091538] resize-none" 
+                                    rows="3"
+                                    onChange={e => setNewOfficeDescription(e.target.value)} 
+                                />
+
+                                <div className="flex gap-4 pt-4">
+                                    <button 
+                                        type="submit" 
+                                        disabled={officeLoading}
+                                        className="flex-1 bg-[#091538] text-white font-bold px-6 py-3 rounded-xl hover:bg-[#060a1f] transition uppercase disabled:opacity-50"
+                                    >
+                                        {officeLoading ? 'Saving...' : 'Save Changes'}
+                                    </button>
+                                    <button 
+                                        type="button" 
+                                        onClick={() => setShowEditOfficeModal(false)}
+                                        className="flex-1 bg-gray-300 text-gray-700 font-bold px-6 py-3 rounded-xl hover:bg-gray-400 transition uppercase"
+                                    >
+                                        Cancel
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                )}
+
                 {showAddOfficeModal && (
                     <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
                         <div className="bg-white p-8 rounded-2xl shadow-2xl max-w-2xl w-full">
